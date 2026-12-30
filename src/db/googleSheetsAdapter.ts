@@ -110,7 +110,7 @@ export interface GoogleAccessTokenResult {
 
 export async function requestGoogleAccessToken(
   clientId: string,
-  options: { hint?: string } = {}
+  options: { hint?: string; selectAccount?: boolean } = {}
 ): Promise<GoogleAccessTokenResult> {
   const trimmed = clientId.trim();
   if (!trimmed) {
@@ -123,7 +123,8 @@ export async function requestGoogleAccessToken(
     );
   }
 
-  const hint = options.hint?.trim() || undefined;
+  const hint = options.selectAccount ? undefined : options.hint?.trim() || undefined;
+  const prompt = options.selectAccount || !hint ? 'select_account' : '';
 
   const { accessToken, expiresInSec } = await new Promise<{
     accessToken: string;
@@ -143,7 +144,7 @@ export async function requestGoogleAccessToken(
         resolve({ accessToken: resp.access_token, expiresInSec });
       },
     });
-    client.requestAccessToken({ prompt: '', ...(hint ? { hint } : {}) });
+    client.requestAccessToken({ prompt, ...(hint ? { hint } : {}) });
   });
 
   // Subtract a 60-second safety margin so we never attempt a sync right on the expiry boundary

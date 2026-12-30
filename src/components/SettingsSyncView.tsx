@@ -203,7 +203,7 @@ export const SettingsSyncView: React.FC = () => {
           </span>
         </div>
 
-        {!isGoogleConnected ? (
+        {!isGoogleConnected && !syncConfig.spreadsheetId ? (
           <div className="stack-sm">
             <div className="sync-primer-grid">
               <div className="sync-primer-box">
@@ -265,9 +265,33 @@ export const SettingsSyncView: React.FC = () => {
           </p>
         )}
 
-        {/* Signed-out flow */}
+        {/* Signed-out or expired-session flow */}
         {!isGoogleConnected ? (
           <div className="stack-md">
+            {syncConfig.spreadsheetId && (
+              <div className="sync-primer-box stack-sm">
+                <div className="row-between">
+                  <strong style={{ fontSize: '0.86rem' }}>
+                    Session expired{syncConfig.userEmail ? ` (${syncConfig.userEmail})` : ''}
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                    onClick={disconnectGoogleAccount}
+                  >
+                    <LogOut size={14} />
+                    Sign out
+                  </button>
+                </div>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Linked to{' '}
+                  <strong>{syncConfig.spreadsheetTitle || 'Workout Tracker'}</strong>. Tap below to
+                  reconnect and sync, or sign out to stay local / switch accounts.
+                </p>
+              </div>
+            )}
+
             {!hasBakedClientId && (
               <div className="alert-banner alert-banner--info stack-sm">
                 <strong>One-time setup (app owner):</strong> Create a free Google OAuth Web Client
@@ -358,8 +382,14 @@ export const SettingsSyncView: React.FC = () => {
                 })
               }
             >
-              <Cloud size={17} />
-              {busyAction === 'connect' ? 'Signing in…' : 'Sign in with Google'}
+              {syncConfig.spreadsheetId ? <RefreshCw size={17} /> : <Cloud size={17} />}
+              {busyAction === 'connect'
+                ? syncConfig.spreadsheetId
+                  ? 'Reconnecting…'
+                  : 'Signing in…'
+                : syncConfig.spreadsheetId
+                  ? 'Reconnect Google Account'
+                  : 'Sign in with Google'}
             </button>
 
             {hasBakedClientId && (

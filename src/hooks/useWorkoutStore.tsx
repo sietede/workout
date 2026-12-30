@@ -760,8 +760,10 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     async (clientIdOverride?: string): Promise<{ autoLinkedTitle: string | null }> => {
       const clientId = (clientIdOverride ?? syncConfigRef.current.googleClientId).trim();
       setSyncError(null);
+      const savedEmail = syncConfigRef.current.userEmail.trim();
       const { accessToken: token, expiresAt, email } = await requestGoogleAccessToken(clientId, {
-        hint: syncConfigRef.current.userEmail,
+        hint: savedEmail || undefined,
+        selectAccount: !savedEmail,
       });
       const cached: CachedGoogleAuth = { accessToken: token, expiresAt };
       saveCachedGoogleAuth(cached);
@@ -769,7 +771,7 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setAuthSession(cached);
       updateSyncConfig({
         googleClientId: clientId,
-        userEmail: email || syncConfigRef.current.userEmail,
+        userEmail: email || savedEmail,
       });
 
       if (syncConfigRef.current.spreadsheetId) {
@@ -799,8 +801,14 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     clearCachedGoogleAuth();
     accessTokenRef.current = null;
     setAuthSession(null);
+    updateSyncConfig({
+      userEmail: '',
+      spreadsheetId: '',
+      spreadsheetUrl: '',
+      spreadsheetTitle: '',
+    });
     setSyncError(null);
-  }, []);
+  }, [updateSyncConfig]);
 
   const unlinkSheet = useCallback(() => {
     updateSyncConfig({
