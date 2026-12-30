@@ -128,7 +128,7 @@ describe('workoutLogic', () => {
         reps: 8,
         to_failure: true,
         could_do_more: false,
-        injury: true,
+        injury: false,
         started_at: null,
         ended_at: null,
         set_duration_sec: null,
@@ -161,7 +161,7 @@ describe('workoutLogic', () => {
     expect(summary?.repsAtMaxWeight).toBe(10);
     expect(summary?.effortHint).toBe('failure');
     expect(summary?.hadInjury).toBe(true);
-    expect(summary?.injuryCount).toBe(2);
+    expect(summary?.injuryCount).toBe(1);
 
     // Set 1 today -> max from last Push 1 session (67.5 x 10), NOT Push 2's 80
     const set1Prefill = getNextSetPrefill(squat, 1, 3, [], sessions, allSets);
@@ -359,7 +359,7 @@ describe('workoutLogic', () => {
           weight_total: 230,
           reps: 8,
           to_failure: false,
-          could_do_more: true,
+          could_do_more: false,
           injury: true,
           started_at: '2026-12-30T10:00:00Z',
           ended_at: '2026-12-30T10:00:35Z',
@@ -374,6 +374,6 @@ describe('workoutLogic', () => {
 
     const lines = csv.split('\n');
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toContain('Pull,1,Deadlift,half_bar,1,115,230,lbs,8,false,true,true');
+    expect(lines[1]).toContain('Pull,1,Deadlift,half_bar,1,115,230,lbs,8,false,false,true');
   });
 });

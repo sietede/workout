@@ -83,7 +83,7 @@ describe('googleSheetsAdapter serialization', () => {
           weight_entered: 120,
           weight_total: 120,
           reps: 10,
-          to_failure: true,
+          to_failure: false,
           could_do_more: false,
           injury: true,
           started_at: '2026-12-30T17:05:00.000Z',

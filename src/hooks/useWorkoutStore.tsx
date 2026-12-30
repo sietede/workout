@@ -492,6 +492,10 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const set_id = getNextIntId(dbRef.current.sets.map((s) => s.set_id));
       const nowIso = new Date().toISOString();
 
+      const isInjury = Boolean(input.injury);
+      const isFailure = !isInjury && Boolean(input.to_failure);
+      const isMore = !isInjury && !isFailure && Boolean(input.could_do_more);
+
       const created: SetLog = {
         set_id,
         session_id: input.session_id,
@@ -502,9 +506,9 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         weight_entered: weightEntered,
         weight_total: weightTotal,
         reps: Math.max(0, Math.round(input.reps)),
-        to_failure: Boolean(input.to_failure),
-        could_do_more: input.to_failure ? false : Boolean(input.could_do_more),
-        injury: Boolean(input.injury),
+        to_failure: isFailure,
+        could_do_more: isMore,
+        injury: isInjury,
         started_at: input.started_at,
         ended_at: input.ended_at ?? nowIso,
         set_duration_sec: input.set_duration_sec,
@@ -554,10 +558,34 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 ? null
                 : patch.weight_entered
               : s.weight_entered;
-          const nextToFailure = patch.to_failure ?? s.to_failure;
-          const nextCouldDoMore = nextToFailure
-            ? false
-            : (patch.could_do_more ?? s.could_do_more);
+
+          let nextInjury = patch.injury !== undefined ? Boolean(patch.injury) : Boolean(s.injury);
+          let nextToFailure =
+            patch.to_failure !== undefined ? Boolean(patch.to_failure) : Boolean(s.to_failure);
+          let nextCouldDoMore =
+            patch.could_do_more !== undefined
+              ? Boolean(patch.could_do_more)
+              : Boolean(s.could_do_more);
+
+          if (patch.injury === true) {
+            nextInjury = true;
+            nextToFailure = false;
+            nextCouldDoMore = false;
+          } else if (patch.to_failure === true) {
+            nextToFailure = true;
+            nextCouldDoMore = false;
+            nextInjury = false;
+          } else if (patch.could_do_more === true) {
+            nextCouldDoMore = true;
+            nextToFailure = false;
+            nextInjury = false;
+          } else if (nextInjury) {
+            nextToFailure = false;
+            nextCouldDoMore = false;
+          } else if (nextToFailure) {
+            nextCouldDoMore = false;
+          }
+
           return {
             ...s,
             weight_entered: nextWeight,
@@ -565,7 +593,7 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
             reps: patch.reps !== undefined ? Math.max(0, Math.round(patch.reps)) : s.reps,
             to_failure: nextToFailure,
             could_do_more: nextCouldDoMore,
-            injury: patch.injury !== undefined ? Boolean(patch.injury) : Boolean(s.injury),
+            injury: nextInjury,
           };
         }),
       }));

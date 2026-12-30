@@ -539,7 +539,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
 
         <div className="stepper-block">
           <span className="section-label" style={{ margin: 0 }}>
-            Set Notes (optional)
+            Set Notes (optional — mutually exclusive)
           </span>
           <div className="effort-grid">
             <button
@@ -550,7 +550,10 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               onClick={() => {
                 setCouldDoMore((prev) => {
                   const next = !prev;
-                  if (next) setToFailure(false);
+                  if (next) {
+                    setToFailure(false);
+                    setInjury(false);
+                  }
                   return next;
                 });
               }}
@@ -569,7 +572,10 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               onClick={() => {
                 setToFailure((prev) => {
                   const next = !prev;
-                  if (next) setCouldDoMore(false);
+                  if (next) {
+                    setCouldDoMore(false);
+                    setInjury(false);
+                  }
                   return next;
                 });
               }}
@@ -586,7 +592,16 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
             type="button"
             className={`effort-btn injury-toggle-btn ${injury ? 'effort-btn--injury-active' : ''}`}
             aria-pressed={injury}
-            onClick={() => setInjury((prev) => !prev)}
+            onClick={() => {
+              setInjury((prev) => {
+                const next = !prev;
+                if (next) {
+                  setCouldDoMore(false);
+                  setToFailure(false);
+                }
+                return next;
+              });
+            }}
           >
             <span className="row-wrap" style={{ gap: 8 }}>
               <span aria-hidden="true" style={{ fontSize: '1.05rem' }}>
@@ -795,7 +810,10 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 onClick={() => {
                   setEditMore((v) => {
                     const next = !v;
-                    if (next) setEditFailure(false);
+                    if (next) {
+                      setEditFailure(false);
+                      setEditInjury(false);
+                    }
                     return next;
                   });
                 }}
@@ -809,7 +827,10 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 onClick={() => {
                   setEditFailure((v) => {
                     const next = !v;
-                    if (next) setEditMore(false);
+                    if (next) {
+                      setEditMore(false);
+                      setEditInjury(false);
+                    }
                     return next;
                   });
                 }}
@@ -823,7 +844,16 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               type="button"
               className={`effort-btn injury-toggle-btn ${editInjury ? 'effort-btn--injury-active' : ''}`}
               aria-pressed={editInjury}
-              onClick={() => setEditInjury((v) => !v)}
+              onClick={() => {
+                setEditInjury((v) => {
+                  const next = !v;
+                  if (next) {
+                    setEditMore(false);
+                    setEditFailure(false);
+                  }
+                  return next;
+                });
+              }}
             >
               <span className="row-wrap" style={{ gap: 8 }}>
                 <span>🩹</span>
