@@ -132,6 +132,9 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const syncConfigRef = useRef(syncConfig);
   const accessTokenRef = useRef(accessToken);
   const syncTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef(false);
+  const resyncRequestedRef = useRef(false);
+  const lastSyncFinishedAtRef = useRef<number>(0);
 
   useEffect(() => {
     dbRef.current = db;
@@ -177,29 +180,45 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const sheetId = explicitSheetId ?? syncConfigRef.current.spreadsheetId;
       if (!token || !sheetId) return;
 
+      if (syncInFlightRef.current) {
+        resyncRequestedRef.current = true;
+        return;
+      }
+
+      syncInFlightRef.current = true;
       setIsSyncing(true);
       setSyncError(null);
       try {
-        const adapter = new GoogleSheetsStorageAdapter(token, sheetId);
-        const remote = await adapter.pull();
-        const merged = mergeAndRebaseSnapshots(dbRef.current, remote, unsyncedRef.current);
-        await adapter.push(merged);
+        do {
+          resyncRequestedRef.current = false;
+          const activeToken = explicitToken ?? accessTokenRef.current;
+          const activeSheetId = explicitSheetId ?? syncConfigRef.current.spreadsheetId;
+          if (!activeToken || !activeSheetId) break;
 
-        const nextUnsynced: UnsyncedTracker = {
-          exerciseIds: [],
-          routineIds: [],
-          sessionIds: [],
-          setIds: [],
-          dirty: false,
-          lastSyncedAt: new Date().toISOString(),
-        };
+          const adapter = new GoogleSheetsStorageAdapter(activeToken, activeSheetId);
+          const remote = await adapter.pull();
+          const merged = mergeAndRebaseSnapshots(dbRef.current, remote, unsyncedRef.current);
+          await adapter.push(merged);
 
-        dbRef.current = merged;
-        unsyncedRef.current = nextUnsynced;
-        setDb(merged);
-        setUnsynced(nextUnsynced);
-        await Promise.all([saveLocalDatabase(merged), saveUnsyncedTracker(nextUnsynced)]);
+          const finishedAtIso = new Date().toISOString();
+          const nextUnsynced: UnsyncedTracker = {
+            exerciseIds: [],
+            routineIds: [],
+            sessionIds: [],
+            setIds: [],
+            dirty: false,
+            lastSyncedAt: finishedAtIso,
+          };
+
+          dbRef.current = merged;
+          unsyncedRef.current = nextUnsynced;
+          lastSyncFinishedAtRef.current = Date.now();
+          setDb(merged);
+          setUnsynced(nextUnsynced);
+          await Promise.all([saveLocalDatabase(merged), saveUnsyncedTracker(nextUnsynced)]);
+        } while (resyncRequestedRef.current);
       } catch (err) {
+        resyncRequestedRef.current = false;
         if (err instanceof GoogleAuthExpiredError) {
           clearCachedGoogleAuth();
           accessTokenRef.current = null;
@@ -211,6 +230,7 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setSyncError(message);
         throw err;
       } finally {
+        syncInFlightRef.current = false;
         setIsSyncing(false);
       }
     },
@@ -230,9 +250,10 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setSyncConfig(loadedConfig);
         setLoaded(true);
 
-        // If a cached Google token is still valid and there are pending local edits, sync now
+        // If a cached Google token is still valid and online, pull remote edits & push pending changes
         const cached = loadCachedGoogleAuth();
-        if (cached && loadedConfig.spreadsheetId && loadedConfig.autoSync && loadedUnsynced.dirty) {
+        const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+        if (cached && loadedConfig.spreadsheetId && loadedConfig.autoSync && isOnline) {
           performSync(cached.accessToken, loadedConfig.spreadsheetId).catch(() => {
             // Error captured in syncError state
           });
@@ -244,11 +265,70 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [performSync]);
 
+  // Auto-flush when network returns, flush immediately on backgrounding, and pull fresh data on resume
+  useEffect(() => {
+    const RESUME_PULL_INTERVAL_MS = 2 * 60 * 1000;
+
+    const flushPendingNow = () => {
+      if (!syncConfigRef.current.autoSync) return;
+      const cached = loadCachedGoogleAuth();
+      const token = accessTokenRef.current && cached ? accessTokenRef.current : null;
+      if (!token || !syncConfigRef.current.spreadsheetId) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      performSync(token, syncConfigRef.current.spreadsheetId).catch(() => {
+        // Error captured in syncError state
+      });
+    };
+
+    const handleOnline = () => {
+      if (!syncConfigRef.current.autoSync) return;
+      if (!accessTokenRef.current || !syncConfigRef.current.spreadsheetId) return;
+      if (unsyncedRef.current.dirty || Date.now() - lastSyncFinishedAtRef.current >= RESUME_PULL_INTERVAL_MS) {
+        flushPendingNow();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (syncTimerRef.current !== null || unsyncedRef.current.dirty) {
+          flushPendingNow();
+        }
+      } else if (document.visibilityState === 'visible') {
+        const isStale = Date.now() - lastSyncFinishedAtRef.current >= RESUME_PULL_INTERVAL_MS;
+        if (unsyncedRef.current.dirty || isStale) {
+          flushPendingNow();
+        }
+      }
+    };
+
+    const handlePageHide = () => {
+      if (syncTimerRef.current !== null || unsyncedRef.current.dirty) {
+        flushPendingNow();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [performSync]);
+
   const scheduleAutoSync = useCallback(() => {
     if (!syncConfigRef.current.autoSync) return;
     if (!accessTokenRef.current || !syncConfigRef.current.spreadsheetId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
       performSync().catch(() => {
         // Error captured in syncError state
       });
