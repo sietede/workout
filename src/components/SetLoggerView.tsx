@@ -539,7 +539,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
 
         <div className="stepper-block">
           <span className="section-label" style={{ margin: 0 }}>
-            Set Notes (optional — mutually exclusive)
+            Set Notes (optional)
           </span>
           <div className="effort-grid">
             <button
@@ -561,7 +561,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               <span className="effort-arrow-green" aria-hidden="true">
                 ↑
               </span>
-              <span>Could do more</span>
+              <span>More</span>
             </button>
 
             <button
@@ -580,39 +580,35 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 });
               }}
             >
-              <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>
+              <span aria-hidden="true" style={{ fontSize: '1.05rem' }}>
                 🥵
               </span>
-              <span>To failure</span>
+              <span>Failure</span>
             </button>
-          </div>
 
-          <button
-            id="toggle-injury"
-            type="button"
-            className={`effort-btn injury-toggle-btn ${injury ? 'effort-btn--injury-active' : ''}`}
-            aria-pressed={injury}
-            onClick={() => {
-              setInjury((prev) => {
-                const next = !prev;
-                if (next) {
-                  setCouldDoMore(false);
-                  setToFailure(false);
-                }
-                return next;
-              });
-            }}
-          >
-            <span className="row-wrap" style={{ gap: 8 }}>
+            <button
+              id="toggle-injury"
+              type="button"
+              className={`effort-btn ${injury ? 'effort-btn--injury-active' : ''}`}
+              aria-pressed={injury}
+              title="Lighter weight lifted due to injury (stays on for next set)"
+              onClick={() => {
+                setInjury((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setCouldDoMore(false);
+                    setToFailure(false);
+                  }
+                  return next;
+                });
+              }}
+            >
               <span aria-hidden="true" style={{ fontSize: '1.05rem' }}>
                 🩹
               </span>
-              <span>Injury (lighter weight)</span>
-            </span>
-            <span className={`badge ${injury ? 'badge--injury' : 'badge--neutral'}`}>
-              {injury ? 'On · sticky' : 'Sticky'}
-            </span>
-          </button>
+              <span>Injury</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -819,7 +815,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 }}
               >
                 <span className="effort-arrow-green">↑</span>
-                Could do more
+                More
               </button>
               <button
                 type="button"
@@ -836,33 +832,27 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 }}
               >
                 <span>🥵</span>
-                To failure
+                Failure
+              </button>
+              <button
+                type="button"
+                className={`effort-btn ${editInjury ? 'effort-btn--injury-active' : ''}`}
+                aria-pressed={editInjury}
+                onClick={() => {
+                  setEditInjury((v) => {
+                    const next = !v;
+                    if (next) {
+                      setEditMore(false);
+                      setEditFailure(false);
+                    }
+                    return next;
+                  });
+                }}
+              >
+                <span>🩹</span>
+                Injury
               </button>
             </div>
-
-            <button
-              type="button"
-              className={`effort-btn injury-toggle-btn ${editInjury ? 'effort-btn--injury-active' : ''}`}
-              aria-pressed={editInjury}
-              onClick={() => {
-                setEditInjury((v) => {
-                  const next = !v;
-                  if (next) {
-                    setEditMore(false);
-                    setEditFailure(false);
-                  }
-                  return next;
-                });
-              }}
-            >
-              <span className="row-wrap" style={{ gap: 8 }}>
-                <span>🩹</span>
-                <span>Injury (lighter weight)</span>
-              </span>
-              <span className={`badge ${editInjury ? 'badge--injury' : 'badge--neutral'}`}>
-                {editInjury ? 'On' : 'Off'}
-              </span>
-            </button>
 
             <div className="row-between" style={{ marginTop: 4 }}>
               <button
