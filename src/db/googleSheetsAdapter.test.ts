@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   parseSheetRowsToDatabase,
   serializeDatabaseToSheetRows,
 } from './googleSheetsAdapter';
+import {
+  clearCachedGoogleAuth,
+  loadCachedGoogleAuth,
+  saveCachedGoogleAuth,
+} from './indexedDb';
 import type { WorkoutDatabase } from '../types/models';
 
 describe('googleSheetsAdapter serialization', () => {
@@ -100,3 +105,51 @@ describe('googleSheetsAdapter serialization', () => {
     expect(parsed).toEqual(original);
   });
 });
+
+describe('cached Google auth persistence', () => {
+  const originalStorage = globalThis.localStorage;
+
+  afterEach(() => {
+    if (originalStorage === undefined) {
+      // @ts-expect-error restoring undefined localStorage in Node test env
+      delete globalThis.localStorage;
+    } else {
+      globalThis.localStorage = originalStorage;
+    }
+  });
+
+  it('persists valid tokens across reloads and drops expired or cleared tokens', () => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+      key: (i: number) => [...store.keys()][i] ?? null,
+      get length() {
+        return store.size;
+      },
+    } as Storage;
+
+    const now = 1_700_000_000_000;
+    saveCachedGoogleAuth({ accessToken: 'tok-123', expiresAt: now + 3_540_000 });
+    expect(loadCachedGoogleAuth(now + 10_000)).toEqual({
+      accessToken: 'tok-123',
+      expiresAt: now + 3_540_000,
+    });
+
+    // Once expired, loadCachedGoogleAuth returns null and cleans up storage
+    expect(loadCachedGoogleAuth(now + 3_600_000)).toBeNull();
+    expect(store.size).toBe(0);
+
+    // Explicit disconnect clears even a non-expired token
+    saveCachedGoogleAuth({ accessToken: 'tok-456', expiresAt: now + 3_540_000 });
+    clearCachedGoogleAuth();
+    expect(loadCachedGoogleAuth(now)).toBeNull();
+  });
+});
+

@@ -73,6 +73,13 @@ const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
 const SHEETS_SCOPE =
   'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
 
+export class GoogleAuthExpiredError extends Error {
+  constructor(message = 'Google session expired. Tap Reconnect to continue syncing.') {
+    super(message);
+    this.name = 'GoogleAuthExpiredError';
+  }
+}
+
 declare global {
   interface Window {
     google?: {
@@ -81,17 +88,30 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
-            callback: (response: { access_token?: string; error?: string; error_description?: string }) => void;
-          }) => { requestAccessToken: (override?: { prompt?: string }) => void };
+            hint?: string;
+            callback: (response: {
+              access_token?: string;
+              expires_in?: number | string;
+              error?: string;
+              error_description?: string;
+            }) => void;
+          }) => { requestAccessToken: (override?: { prompt?: string; hint?: string }) => void };
         };
       };
     };
   }
 }
 
+export interface GoogleAccessTokenResult {
+  accessToken: string;
+  expiresAt: number;
+  email: string;
+}
+
 export async function requestGoogleAccessToken(
-  clientId: string
-): Promise<{ accessToken: string; email: string }> {
+  clientId: string,
+  options: { hint?: string } = {}
+): Promise<GoogleAccessTokenResult> {
   const trimmed = clientId.trim();
   if (!trimmed) {
     throw new Error('Please enter your Google OAuth Client ID first.');
@@ -103,35 +123,46 @@ export async function requestGoogleAccessToken(
     );
   }
 
-  const accessToken = await new Promise<string>((resolve, reject) => {
+  const hint = options.hint?.trim() || undefined;
+
+  const { accessToken, expiresInSec } = await new Promise<{
+    accessToken: string;
+    expiresInSec: number;
+  }>((resolve, reject) => {
     const client = oauth2.initTokenClient({
       client_id: trimmed,
       scope: SHEETS_SCOPE,
+      ...(hint ? { hint } : {}),
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
           reject(new Error(resp.error_description || resp.error || 'Google sign-in was cancelled.'));
           return;
         }
-        resolve(resp.access_token);
+        const rawExp = Number(resp.expires_in);
+        const expiresInSec = Number.isFinite(rawExp) && rawExp > 0 ? rawExp : 3600;
+        resolve({ accessToken: resp.access_token, expiresInSec });
       },
     });
-    client.requestAccessToken({ prompt: '' });
+    client.requestAccessToken({ prompt: '', ...(hint ? { hint } : {}) });
   });
 
-  let email = '';
+  // Subtract a 60-second safety margin so we never attempt a sync right on the expiry boundary
+  const expiresAt = Date.now() + Math.max(60, expiresInSec - 60) * 1000;
+
+  let email = hint ?? '';
   try {
     const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (userRes.ok) {
       const info = (await userRes.json()) as { email?: string };
-      email = info.email ?? '';
+      if (info.email) email = info.email;
     }
   } catch {
     // Email lookup is optional
   }
 
-  return { accessToken, email };
+  return { accessToken, expiresAt, email };
 }
 
 function toCell(v: string | number | boolean | null | undefined): string | number | boolean {
@@ -400,6 +431,9 @@ async function sheetsFetch(
     },
   });
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new GoogleAuthExpiredError();
+    }
     let detail = `HTTP ${res.status}`;
     try {
       const errBody = (await res.json()) as { error?: { message?: string } };

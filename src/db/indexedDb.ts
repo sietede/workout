@@ -136,3 +136,54 @@ export async function loadSyncConfig(): Promise<SyncConfig> {
 export async function saveSyncConfig(config: SyncConfig): Promise<void> {
   await idbSet(KEY_SYNC_CONFIG, config);
 }
+
+const GOOGLE_AUTH_STORAGE_KEY = 'workout_google_auth_v1';
+
+export interface CachedGoogleAuth {
+  accessToken: string;
+  expiresAt: number;
+}
+
+export function loadCachedGoogleAuth(nowMs = Date.now()): CachedGoogleAuth | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(GOOGLE_AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedGoogleAuth>;
+    if (
+      typeof parsed.accessToken !== 'string' ||
+      !parsed.accessToken ||
+      typeof parsed.expiresAt !== 'number' ||
+      !Number.isFinite(parsed.expiresAt)
+    ) {
+      localStorage.removeItem(GOOGLE_AUTH_STORAGE_KEY);
+      return null;
+    }
+    if (parsed.expiresAt <= nowMs) {
+      localStorage.removeItem(GOOGLE_AUTH_STORAGE_KEY);
+      return null;
+    }
+    return { accessToken: parsed.accessToken, expiresAt: parsed.expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedGoogleAuth(auth: CachedGoogleAuth): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(GOOGLE_AUTH_STORAGE_KEY, JSON.stringify(auth));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearCachedGoogleAuth(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(GOOGLE_AUTH_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+

@@ -20,7 +20,8 @@ import { useWorkoutStore, WorkoutStoreProvider } from './hooks/useWorkoutStore';
 import { WEIGHT_MODE_LABELS } from './types/models';
 
 const AppContent: React.FC = () => {
-  const { db, loaded, syncStatus } = useWorkoutStore();
+  const { db, loaded, syncStatus, syncConfig, isGoogleConnected, connectGoogleAccount } =
+    useWorkoutStore();
   const {
     route,
     goToTab,
@@ -33,6 +34,7 @@ const AppContent: React.FC = () => {
 
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
   const [setupExpandedByKey, setSetupExpandedByKey] = useState<Record<string, boolean>>({});
+  const [reconnecting, setReconnecting] = useState(false);
 
   const loggingTarget = useMemo(
     () =>
@@ -85,7 +87,32 @@ const AppContent: React.FC = () => {
       ? 'Back to session'
       : 'Back to Workout';
 
+  const handleQuickReconnect = async () => {
+    if (reconnecting) return;
+    setReconnecting(true);
+    try {
+      await connectGoogleAccount();
+    } catch {
+      // If renewal fails or is cancelled, navigate to Sync tab only if not already there
+    } finally {
+      setReconnecting(false);
+    }
+  };
+
   const renderSyncBadge = () => {
+    if (reconnecting) {
+      return (
+        <button
+          type="button"
+          className="sync-pill sync-pill--syncing"
+          disabled
+        >
+          <RefreshCw size={13} />
+          Connecting…
+        </button>
+      );
+    }
+
     switch (syncStatus) {
       case 'synced':
         return (
@@ -109,15 +136,36 @@ const AppContent: React.FC = () => {
             Syncing…
           </button>
         );
-      case 'pending':
+      case 'pending': {
+        const needsReconnect = Boolean(syncConfig.spreadsheetId) && !isGoogleConnected;
         return (
           <button
+            id="top-sync-pill"
             type="button"
             className="sync-pill sync-pill--pending"
-            onClick={() => goToTab('sync')}
+            title={
+              needsReconnect
+                ? 'Tap to reconnect Google and sync pending workouts'
+                : 'Pending sync to Google Sheets'
+            }
+            onClick={needsReconnect ? () => void handleQuickReconnect() : () => goToTab('sync')}
           >
-            <Cloud size={13} />
-            Pending
+            <RefreshCw size={13} />
+            {needsReconnect ? 'Sync · Reconnect' : 'Pending'}
+          </button>
+        );
+      }
+      case 'reconnect':
+        return (
+          <button
+            id="top-sync-pill"
+            type="button"
+            className="sync-pill sync-pill--pending"
+            title="Google token expired after 1 hour — tap to reconnect in 1 tap"
+            onClick={() => void handleQuickReconnect()}
+          >
+            <RefreshCw size={13} />
+            Reconnect
           </button>
         );
       case 'error':

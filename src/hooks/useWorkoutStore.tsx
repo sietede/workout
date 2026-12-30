@@ -1,18 +1,23 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  clearCachedGoogleAuth,
   createDefaultSyncConfig,
   createDefaultUnsynced,
+  loadCachedGoogleAuth,
   loadLocalDatabase,
   loadSyncConfig,
   loadUnsyncedTracker,
+  saveCachedGoogleAuth,
   saveLocalDatabase,
   saveSyncConfig,
   saveUnsyncedTracker,
+  type CachedGoogleAuth,
 } from '../db/indexedDb';
 import {
   createWorkoutSpreadsheet,
   ensureSpreadsheetSchema,
   findExistingWorkoutSheet,
+  GoogleAuthExpiredError,
   GoogleSheetsStorageAdapter,
   requestGoogleAccessToken,
 } from '../db/googleSheetsAdapter';
@@ -36,7 +41,7 @@ import {
   type WorkoutSession,
 } from '../types/models';
 
-export type SyncStatus = 'local' | 'synced' | 'syncing' | 'pending' | 'error';
+export type SyncStatus = 'local' | 'synced' | 'syncing' | 'pending' | 'reconnect' | 'error';
 
 export type NewExerciseInput = Omit<Exercise, 'exercise_id' | 'archived'>;
 export type RoutineExerciseInput = { exercise_id: number; target_sets: number };
@@ -115,7 +120,10 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [loaded, setLoaded] = useState(false);
   const [unsynced, setUnsynced] = useState<UnsyncedTracker>(createDefaultUnsynced);
   const [syncConfig, setSyncConfig] = useState<SyncConfig>(createDefaultSyncConfig);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [authSession, setAuthSession] = useState<CachedGoogleAuth | null>(() =>
+    loadCachedGoogleAuth()
+  );
+  const accessToken = authSession?.accessToken ?? null;
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -141,24 +149,27 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     accessTokenRef.current = accessToken;
   }, [accessToken]);
 
+  // Automatically clear cached token once its 1-hour lifetime expires (timer + tab resume)
   useEffect(() => {
-    let active = true;
-    Promise.all([loadLocalDatabase(), loadUnsyncedTracker(), loadSyncConfig()]).then(
-      ([loadedDb, loadedUnsynced, loadedConfig]) => {
-        if (!active) return;
-        dbRef.current = loadedDb;
-        unsyncedRef.current = loadedUnsynced;
-        syncConfigRef.current = loadedConfig;
-        setDb(loadedDb);
-        setUnsynced(loadedUnsynced);
-        setSyncConfig(loadedConfig);
-        setLoaded(true);
-      }
-    );
-    return () => {
-      active = false;
+    if (!authSession) return;
+    const expireToken = () => {
+      clearCachedGoogleAuth();
+      accessTokenRef.current = null;
+      setAuthSession(null);
     };
-  }, []);
+    const remainingMs = Math.max(0, authSession.expiresAt - Date.now());
+    const timeoutId = window.setTimeout(expireToken, remainingMs);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= authSession.expiresAt) {
+        expireToken();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [authSession]);
 
   const performSync = useCallback(
     async (explicitToken?: string, explicitSheetId?: string) => {
@@ -189,6 +200,13 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setUnsynced(nextUnsynced);
         await Promise.all([saveLocalDatabase(merged), saveUnsyncedTracker(nextUnsynced)]);
       } catch (err) {
+        if (err instanceof GoogleAuthExpiredError) {
+          clearCachedGoogleAuth();
+          accessTokenRef.current = null;
+          setAuthSession(null);
+          setSyncError(null);
+          return;
+        }
         const message = err instanceof Error ? err.message : 'Sync failed';
         setSyncError(message);
         throw err;
@@ -198,6 +216,33 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     },
     []
   );
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([loadLocalDatabase(), loadUnsyncedTracker(), loadSyncConfig()]).then(
+      ([loadedDb, loadedUnsynced, loadedConfig]) => {
+        if (!active) return;
+        dbRef.current = loadedDb;
+        unsyncedRef.current = loadedUnsynced;
+        syncConfigRef.current = loadedConfig;
+        setDb(loadedDb);
+        setUnsynced(loadedUnsynced);
+        setSyncConfig(loadedConfig);
+        setLoaded(true);
+
+        // If a cached Google token is still valid and there are pending local edits, sync now
+        const cached = loadCachedGoogleAuth();
+        if (cached && loadedConfig.spreadsheetId && loadedConfig.autoSync && loadedUnsynced.dirty) {
+          performSync(cached.accessToken, loadedConfig.spreadsheetId).catch(() => {
+            // Error captured in syncError state
+          });
+        }
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [performSync]);
 
   const scheduleAutoSync = useCallback(() => {
     if (!syncConfigRef.current.autoSync) return;
@@ -635,10 +680,17 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     async (clientIdOverride?: string): Promise<{ autoLinkedTitle: string | null }> => {
       const clientId = (clientIdOverride ?? syncConfigRef.current.googleClientId).trim();
       setSyncError(null);
-      const { accessToken: token, email } = await requestGoogleAccessToken(clientId);
+      const { accessToken: token, expiresAt, email } = await requestGoogleAccessToken(clientId, {
+        hint: syncConfigRef.current.userEmail,
+      });
+      const cached: CachedGoogleAuth = { accessToken: token, expiresAt };
+      saveCachedGoogleAuth(cached);
       accessTokenRef.current = token;
-      setAccessToken(token);
-      updateSyncConfig({ googleClientId: clientId, userEmail: email });
+      setAuthSession(cached);
+      updateSyncConfig({
+        googleClientId: clientId,
+        userEmail: email || syncConfigRef.current.userEmail,
+      });
 
       if (syncConfigRef.current.spreadsheetId) {
         await performSync(token, syncConfigRef.current.spreadsheetId);
@@ -664,8 +716,9 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const disconnectGoogleAccount = useCallback(() => {
+    clearCachedGoogleAuth();
     accessTokenRef.current = null;
-    setAccessToken(null);
+    setAuthSession(null);
     setSyncError(null);
   }, []);
 
@@ -746,6 +799,8 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     syncStatus = unsynced.dirty ? 'pending' : 'synced';
   } else if (syncConfig.spreadsheetId && unsynced.dirty) {
     syncStatus = 'pending';
+  } else if (syncConfig.spreadsheetId) {
+    syncStatus = 'reconnect';
   }
 
   return (
