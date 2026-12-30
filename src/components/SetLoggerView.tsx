@@ -108,6 +108,10 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   const [repsStr, setRepsStr] = useState<string>(() => String(initialPrefill.reps));
   const [toFailure, setToFailure] = useState(false);
   const [couldDoMore, setCouldDoMore] = useState(false);
+  // Sticky per exercise across sets in the current workout: stays on once enabled until toggled off
+  const [injury, setInjury] = useState<boolean>(() =>
+    todaySets.length > 0 ? Boolean(todaySets[todaySets.length - 1].injury) : false
+  );
 
   // Dual-Stopwatch 3-state machine
   const [phase, setPhase] = useState<TimerPhase>('ready');
@@ -131,6 +135,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   const [editReps, setEditReps] = useState('');
   const [editFailure, setEditFailure] = useState(false);
   const [editMore, setEditMore] = useState(false);
+  const [editInjury, setEditInjury] = useState(false);
 
   // Keep screen awake during an active lifting stopwatch
   useWakeLock(phase === 'active');
@@ -224,6 +229,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
       reps: parsedReps,
       to_failure: toFailure,
       could_do_more: couldDoMore,
+      injury,
       started_at: timed && activeStartedAtMs ? new Date(activeStartedAtMs).toISOString() : null,
       ended_at:
         timed && pendingEndedAtMs
@@ -235,7 +241,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
 
     // Auto-collapse setup header once Set 1 is logged
     setSetupExpanded(false);
-    // Reset effort flags for the next set while keeping weight & reps pre-populated from this set!
+    // Reset effort flags for the next set while keeping weight, reps, AND injury sticky!
     setToFailure(false);
     setCouldDoMore(false);
 
@@ -257,6 +263,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
     setEditReps(String(set.reps));
     setEditFailure(set.to_failure);
     setEditMore(set.could_do_more);
+    setEditInjury(Boolean(set.injury));
   };
 
   const currentSetNumber = todaySets.length + 1;
@@ -366,6 +373,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               {lastSummary.effortHint === 'failure' && (
                 <span className="badge badge--failure">🥵 Failure</span>
               )}
+              {lastSummary.hadInjury && <span className="badge badge--injury">🩹 Injury</span>}
             </div>
             {lastSessionExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </div>
@@ -378,6 +386,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                   {isBodyweight ? `${s.reps} reps` : `${s.weight_entered ?? 0}×${s.reps}`}
                   {s.could_do_more && <span style={{ color: 'var(--accent-green)' }}>↑</span>}
                   {s.to_failure && <span>🥵</span>}
+                  {s.injury && <span>🩹</span>}
                 </span>
               ))}
             </div>
@@ -530,7 +539,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
 
         <div className="stepper-block">
           <span className="section-label" style={{ margin: 0 }}>
-            Effort Hint (optional — mutually exclusive)
+            Set Notes (optional)
           </span>
           <div className="effort-grid">
             <button
@@ -571,6 +580,24 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               <span>To failure</span>
             </button>
           </div>
+
+          <button
+            id="toggle-injury"
+            type="button"
+            className={`effort-btn injury-toggle-btn ${injury ? 'effort-btn--injury-active' : ''}`}
+            aria-pressed={injury}
+            onClick={() => setInjury((prev) => !prev)}
+          >
+            <span className="row-wrap" style={{ gap: 8 }}>
+              <span aria-hidden="true" style={{ fontSize: '1.05rem' }}>
+                🩹
+              </span>
+              <span>Injury (lighter weight)</span>
+            </span>
+            <span className={`badge ${injury ? 'badge--injury' : 'badge--neutral'}`}>
+              {injury ? 'On · sticky' : 'Sticky'}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -603,6 +630,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                   </span>
                   {set.could_do_more && <span className="badge badge--more">↑ More</span>}
                   {set.to_failure && <span className="badge badge--failure">🥵 Failure</span>}
+                  {set.injury && <span className="badge badge--injury">🩹 Injury</span>}
                   {set.set_duration_sec !== null && (
                     <span className="logged-set-dur">
                       {formatCompactDuration(set.set_duration_sec)}
@@ -709,6 +737,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 reps: Number.parseInt(editReps, 10) || 0,
                 to_failure: editFailure,
                 could_do_more: editMore,
+                injury: editInjury,
               });
               setEditingSet(null);
             }}
@@ -789,6 +818,21 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 To failure
               </button>
             </div>
+
+            <button
+              type="button"
+              className={`effort-btn injury-toggle-btn ${editInjury ? 'effort-btn--injury-active' : ''}`}
+              aria-pressed={editInjury}
+              onClick={() => setEditInjury((v) => !v)}
+            >
+              <span className="row-wrap" style={{ gap: 8 }}>
+                <span>🩹</span>
+                <span>Injury (lighter weight)</span>
+              </span>
+              <span className={`badge ${editInjury ? 'badge--injury' : 'badge--neutral'}`}>
+                {editInjury ? 'On' : 'Off'}
+              </span>
+            </button>
 
             <div className="row-between" style={{ marginTop: 4 }}>
               <button

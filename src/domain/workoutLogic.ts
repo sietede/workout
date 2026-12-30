@@ -87,6 +87,8 @@ export interface LastSessionExerciseSummary {
   effortHint: EffortFlag;
   failureCount: number;
   moreCount: number;
+  injuryCount: number;
+  hadInjury: boolean;
 }
 
 /**
@@ -161,6 +163,7 @@ export function getLastRoutineExerciseSummary(
 
   const failureCount = latestSets.filter((s) => s.to_failure).length;
   const moreCount = latestSets.filter((s) => s.could_do_more).length;
+  const injuryCount = latestSets.filter((s) => s.injury).length;
 
   // Effort hint for next session:
   // If any set hit failure (especially final sets), flag failure unless later sets felt light;
@@ -188,6 +191,8 @@ export function getLastRoutineExerciseSummary(
     effortHint,
     failureCount,
     moreCount,
+    injuryCount,
+    hadInjury: injuryCount > 0,
   };
 }
 
@@ -452,6 +457,7 @@ export function exportSetsToCsv(
     'reps',
     'to_failure',
     'could_do_more',
+    'injury',
     'started_at',
     'ended_at',
     'set_duration_sec',
@@ -480,6 +486,7 @@ export function exportSetsToCsv(
         s.reps,
         s.to_failure,
         s.could_do_more,
+        Boolean(s.injury),
         s.started_at,
         s.ended_at,
         s.set_duration_sec,

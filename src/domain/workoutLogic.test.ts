@@ -109,6 +109,7 @@ describe('workoutLogic', () => {
         reps: 10,
         to_failure: false,
         could_do_more: false,
+        injury: true,
         started_at: null,
         ended_at: null,
         set_duration_sec: null,
@@ -127,6 +128,7 @@ describe('workoutLogic', () => {
         reps: 8,
         to_failure: true,
         could_do_more: false,
+        injury: true,
         started_at: null,
         ended_at: null,
         set_duration_sec: null,
@@ -145,6 +147,7 @@ describe('workoutLogic', () => {
         reps: 6,
         to_failure: false,
         could_do_more: true,
+        injury: false,
         started_at: null,
         ended_at: null,
         set_duration_sec: null,
@@ -157,6 +160,8 @@ describe('workoutLogic', () => {
     expect(summary?.maxWeight).toBe(67.5);
     expect(summary?.repsAtMaxWeight).toBe(10);
     expect(summary?.effortHint).toBe('failure');
+    expect(summary?.hadInjury).toBe(true);
+    expect(summary?.injuryCount).toBe(2);
 
     // Set 1 today -> max from last Push 1 session (67.5 x 10), NOT Push 2's 80
     const set1Prefill = getNextSetPrefill(squat, 1, 3, [], sessions, allSets);
@@ -209,6 +214,7 @@ describe('workoutLogic', () => {
         reps: 20,
         to_failure: false,
         could_do_more: true,
+        injury: false,
         started_at: null,
         ended_at: null,
         set_duration_sec: 42,
@@ -298,6 +304,7 @@ describe('workoutLogic', () => {
       reps: 12,
       to_failure: false,
       could_do_more: false,
+      injury: false,
       started_at: null,
       ended_at: null,
       set_duration_sec: null,
@@ -353,6 +360,7 @@ describe('workoutLogic', () => {
           reps: 8,
           to_failure: false,
           could_do_more: true,
+          injury: true,
           started_at: '2026-12-30T10:00:00Z',
           ended_at: '2026-12-30T10:00:35Z',
           set_duration_sec: 35,
@@ -366,6 +374,6 @@ describe('workoutLogic', () => {
 
     const lines = csv.split('\n');
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toContain('Pull,1,Deadlift,half_bar,1,115,230,lbs,8,false,true');
+    expect(lines[1]).toContain('Pull,1,Deadlift,half_bar,1,115,230,lbs,8,false,true,true');
   });
 });

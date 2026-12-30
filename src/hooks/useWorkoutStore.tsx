@@ -49,6 +49,7 @@ export type LogSetInput = {
   reps: number;
   to_failure: boolean;
   could_do_more: boolean;
+  injury: boolean;
   started_at: string | null;
   ended_at: string | null;
   set_duration_sec: number | null;
@@ -90,7 +91,9 @@ interface WorkoutStoreValue {
   logSet: (input: LogSetInput) => SetLog;
   updateSet: (
     setId: number,
-    patch: Partial<Pick<SetLog, 'weight_entered' | 'reps' | 'to_failure' | 'could_do_more'>>
+    patch: Partial<
+      Pick<SetLog, 'weight_entered' | 'reps' | 'to_failure' | 'could_do_more' | 'injury'>
+    >
   ) => void;
   deleteSet: (setId: number) => void;
 
@@ -501,6 +504,7 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         reps: Math.max(0, Math.round(input.reps)),
         to_failure: Boolean(input.to_failure),
         could_do_more: input.to_failure ? false : Boolean(input.could_do_more),
+        injury: Boolean(input.injury),
         started_at: input.started_at,
         ended_at: input.ended_at ?? nowIso,
         set_duration_sec: input.set_duration_sec,
@@ -534,7 +538,9 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const updateSet = useCallback(
     (
       setId: number,
-      patch: Partial<Pick<SetLog, 'weight_entered' | 'reps' | 'to_failure' | 'could_do_more'>>
+      patch: Partial<
+        Pick<SetLog, 'weight_entered' | 'reps' | 'to_failure' | 'could_do_more' | 'injury'>
+      >
     ) => {
       commitMutation((prev) => ({
         ...prev,
@@ -559,6 +565,7 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
             reps: patch.reps !== undefined ? Math.max(0, Math.round(patch.reps)) : s.reps,
             to_failure: nextToFailure,
             could_do_more: nextCouldDoMore,
+            injury: patch.injury !== undefined ? Boolean(patch.injury) : Boolean(s.injury),
           };
         }),
       }));

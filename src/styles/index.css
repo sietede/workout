@@ -460,6 +460,11 @@ button:disabled {
   color: #fca5a5;
 }
 
+.badge--injury {
+  background: var(--accent-amber-soft);
+  color: #fcd34d;
+}
+
 .badge--skipped {
   background: rgba(148, 163, 184, 0.14);
   color: var(--text-muted);
@@ -943,6 +948,19 @@ button:disabled {
   background: var(--accent-red-soft);
   border-color: var(--accent-red);
   color: #fecaca;
+}
+
+.effort-btn--injury-active {
+  background: var(--accent-amber-soft);
+  border-color: var(--accent-amber);
+  color: #fde68a;
+}
+
+.injury-toggle-btn {
+  width: 100%;
+  min-height: 44px;
+  justify-content: space-between;
+  padding: 0 14px;
 }
 
 /* Logged Sets List Today */

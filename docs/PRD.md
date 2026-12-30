@@ -231,6 +231,7 @@ erDiagram
         int reps
         boolean to_failure
         boolean could_do_more
+        boolean injury
         datetime started_at
         datetime ended_at
         int set_duration_sec

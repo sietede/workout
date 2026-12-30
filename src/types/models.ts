@@ -66,6 +66,7 @@ export interface SetLog {
   reps: number;
   to_failure: boolean;
   could_do_more: boolean;
+  injury: boolean;
   started_at: string | null;
   ended_at: string | null;
   set_duration_sec: number | null;

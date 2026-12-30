@@ -85,6 +85,7 @@ describe('googleSheetsAdapter serialization', () => {
           reps: 10,
           to_failure: true,
           could_do_more: false,
+          injury: true,
           started_at: '2026-12-30T17:05:00.000Z',
           ended_at: '2026-12-30T17:05:38.000Z',
           set_duration_sec: 38,

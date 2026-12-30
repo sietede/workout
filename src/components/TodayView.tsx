@@ -464,6 +464,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 🥵 Failure
                               </span>
                             )}
+                            {item.lastSummary?.hadInjury && (
+                              <span
+                                className="badge badge--injury"
+                                title="Last time: lighter weight lifted due to injury"
+                              >
+                                🩹 Injury
+                              </span>
+                            )}
                             {item.exercise.weight_mode === 'half_bar' && (
                               <span className="text-muted">
                                 · {WEIGHT_MODE_LABELS.half_bar.badge}

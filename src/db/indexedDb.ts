@@ -103,7 +103,9 @@ export async function loadLocalDatabase(): Promise<WorkoutDatabase> {
     routineExercises: Array.isArray(stored.routineExercises) ? stored.routineExercises : [],
     sessions: Array.isArray(stored.sessions) ? stored.sessions : [],
     sessionExercises: Array.isArray(stored.sessionExercises) ? stored.sessionExercises : [],
-    sets: Array.isArray(stored.sets) ? stored.sets : [],
+    sets: Array.isArray(stored.sets)
+      ? stored.sets.map((s) => ({ ...s, injury: Boolean(s.injury) }))
+      : [],
   };
 }
 
