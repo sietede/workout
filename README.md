@@ -1,4 +1,4 @@
-# IronLog — Gym Workout Tracker
+# Workout — Gym Workout Tracker
 
 Fast, offline-first mobile PWA for gym-floor workout logging with machine setup cues, dual rest & active-set stopwatches, and bring-your-own Google Sheets backup for human inspection and AI-agent analysis.
 

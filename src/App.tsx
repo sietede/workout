@@ -109,7 +109,7 @@ const AppContent: React.FC = () => {
       <header className="top-bar">
         <div className="brand-group">
           <img src="./icon.svg" alt="" className="brand-logo" />
-          <span className="brand-title">IronLog</span>
+          <span className="brand-title">Workout</span>
         </div>
         {renderSyncBadge()}
       </header>

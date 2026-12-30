@@ -409,7 +409,7 @@ async function sheetsFetch(
 
 export async function createWorkoutSpreadsheet(
   accessToken: string,
-  title = 'IronLog Workout Tracker'
+  title = 'Workout Tracker'
 ): Promise<RemoteSpreadsheetMeta> {
   const tabTitles = Object.values(SHEET_TABS);
   const res = await sheetsFetch(SHEETS_API, accessToken, {

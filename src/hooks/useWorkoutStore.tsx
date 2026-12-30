@@ -616,7 +616,7 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   const createAndLinkSheet = useCallback(
-    async (title = 'IronLog Workout Tracker') => {
+    async (title = 'Workout Tracker') => {
       const token = accessTokenRef.current;
       if (!token) throw new Error('Connect your Google account first.');
       setIsSyncing(true);

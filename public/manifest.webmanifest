@@ -1,6 +1,6 @@
 {
-  "name": "IronLog — Workout Tracker",
-  "short_name": "IronLog",
+  "name": "Workout — Gym Tracker",
+  "short_name": "Workout",
   "description": "Local-first gym workout logger with machine settings, dual stopwatches, and Google Sheets sync.",
   "start_url": "./",
   "display": "standalone",

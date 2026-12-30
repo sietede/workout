@@ -46,7 +46,7 @@ export const SettingsSyncView: React.FC = () => {
 
   const [clientIdInput, setClientIdInput] = useState(syncConfig.googleClientId);
   const [sheetUrlInput, setSheetUrlInput] = useState(syncConfig.spreadsheetUrl || syncConfig.spreadsheetId);
-  const [newSheetTitle, setNewSheetTitle] = useState('IronLog Workout Tracker');
+  const [newSheetTitle, setNewSheetTitle] = useState('Workout Tracker');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [showOauthHelp, setShowOauthHelp] = useState(false);
@@ -71,13 +71,13 @@ export const SettingsSyncView: React.FC = () => {
 
   const handleExportCsv = () => {
     const csv = exportSetsToCsv(db.sets, db.exercises, db.routines);
-    triggerDownload(`ironlog-sets-${getLocalDateIso()}.csv`, csv, 'text/csv;charset=utf-8;');
+    triggerDownload(`workout-sets-${getLocalDateIso()}.csv`, csv, 'text/csv;charset=utf-8;');
     setFeedback({ kind: 'success', text: `Exported ${db.sets.length} sets as CSV.` });
   };
 
   const handleExportJson = () => {
     triggerDownload(
-      `ironlog-backup-${getLocalDateIso()}.json`,
+      `workout-backup-${getLocalDateIso()}.json`,
       JSON.stringify(db, null, 2),
       'application/json'
     );
@@ -348,7 +348,7 @@ export const SettingsSyncView: React.FC = () => {
                   onClick={() =>
                     runAction(
                       'create',
-                      () => createAndLinkSheet(newSheetTitle.trim() || 'IronLog Workout Tracker'),
+                      () => createAndLinkSheet(newSheetTitle.trim() || 'Workout Tracker'),
                       'Created and synced your new 6-tab Google Sheet.'
                     )
                   }
