@@ -226,10 +226,18 @@ export const SettingsSyncView: React.FC = () => {
             </div>
 
             <div className="sync-privacy-note">
-              <strong>Why Google mentions {typeof window !== 'undefined' ? window.location.hostname : 'sietede.github.io'}:</strong>{' '}
-              This app runs entirely in your browser with <strong>no developer server</strong>.
-              Your workout data goes directly from your device to your own Google Drive — the app
-              author never sees it. It only asks for permission to manage the{' '}
+              <strong>
+                Why Google mentions{' '}
+                {typeof window !== 'undefined' ? window.location.hostname : 'sietede.github.io'}:
+              </strong>{' '}
+              This app is hosted on GitHub Pages at{' '}
+              <code>
+                {typeof window !== 'undefined' ? window.location.hostname : 'sietede.github.io'}
+              </code>
+              , so Google&apos;s sign-in screen shows that address as the site requesting access. It
+              runs entirely in your browser with <strong>no developer server</strong> — your workout
+              data goes directly from your device to your own Google Drive, and the app author never
+              sees it. It only asks for permission to manage the{' '}
               <strong>single Workout spreadsheet it creates</strong>, never your other Drive files
               or emails.{' '}
               <a
