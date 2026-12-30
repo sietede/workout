@@ -7,7 +7,6 @@ import {
   ListChecks,
   Plus,
   RotateCcw,
-  SkipForward,
   X,
 } from 'lucide-react';
 import {
@@ -525,7 +524,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           setSkipNote(item.note || 'Injury');
                         }}
                       >
-                        <SkipForward size={14} />
+                        <Ban size={14} />
                       </button>
                     )}
                   </div>

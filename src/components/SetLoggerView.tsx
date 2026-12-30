@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
   Check,
   ChevronDown,
   ChevronUp,
   Pencil,
   Plus,
   RotateCcw,
-  SkipForward,
   Trash2,
   X,
 } from 'lucide-react';
@@ -586,7 +586,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                   setShowSkipModal(true);
                 }}
               >
-                <SkipForward size={14} />
+                <Ban size={14} />
                 Skip exercise today (Injury / Busy)
               </button>
             )}
