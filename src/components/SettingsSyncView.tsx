@@ -203,13 +203,59 @@ export const SettingsSyncView: React.FC = () => {
           </span>
         </div>
 
-        <p className="field-hint">
-          Creates and syncs a private 6-tab Google Sheet (<code>Exercises</code>,{' '}
-          <code>Routines</code>, <code>RoutineExercises</code>, <code>Sessions</code>,{' '}
-          <code>SessionExercises</code>, <code>Sets</code>) using Google&apos;s narrow{' '}
-          <code>drive.file</code> scope — this app can only see sheets it creates, never your other
-          Drive files.
-        </p>
+        {!isGoogleConnected ? (
+          <div className="stack-sm">
+            <div className="sync-primer-grid">
+              <div className="sync-primer-box">
+                <p className="sync-primer-title">Without signing in (default)</p>
+                <ul className="sync-primer-list">
+                  <li>Full workout logging, routines, and history work offline on this device.</li>
+                  <li>Export a JSON or CSV backup manually anytime below.</li>
+                  <li>Data stays only in this browser (lost if browser data is cleared or phone is reset).</li>
+                </ul>
+              </div>
+
+              <div className="sync-primer-box sync-primer-box--highlight">
+                <p className="sync-primer-title">With Google Sheets sync (optional)</p>
+                <ul className="sync-primer-list">
+                  <li>Automatically backs up to a private Google Sheet in your own Drive.</li>
+                  <li>Sync seamlessly across devices and keep your history if you change phones.</li>
+                  <li>View, chart, or analyze your workouts in Google Sheets or with AI tools.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="sync-privacy-note">
+              <strong>Why Google mentions {typeof window !== 'undefined' ? window.location.hostname : 'sietede.github.io'}:</strong>{' '}
+              This app runs entirely in your browser with <strong>no developer server</strong>.
+              Your workout data goes directly from your device to your own Google Drive — the app
+              author never sees it. It only asks for permission to manage the{' '}
+              <strong>single Workout spreadsheet it creates</strong>, never your other Drive files
+              or emails.{' '}
+              <a
+                href="./privacy.html"
+                target="_blank"
+                rel="noreferrer"
+                className="sync-privacy-link"
+              >
+                Privacy Policy <ExternalLink size={12} />
+              </a>
+            </div>
+          </div>
+        ) : (
+          <p className="field-hint">
+            Syncing directly from your browser to your private Google Sheet (app-created files only;
+            no developer server).{' '}
+            <a
+              href="./privacy.html"
+              target="_blank"
+              rel="noreferrer"
+              className="sync-privacy-link"
+            >
+              Privacy Policy <ExternalLink size={11} />
+            </a>
+          </p>
+        )}
 
         {/* Signed-out flow */}
         {!isGoogleConnected ? (
