@@ -17,6 +17,7 @@ import {
   getUpNextExerciseId,
   type SessionExerciseItem,
 } from '../domain/workoutLogic';
+import { useModalBackButton } from '../hooks/useAppNavigation';
 import { useWorkoutStore } from '../hooks/useWorkoutStore';
 import { type Exercise, WEIGHT_MODE_LABELS } from '../types/models';
 
@@ -24,8 +25,15 @@ interface TodayViewProps {
   selectedDate: string;
   onChangeDate: (isoDate: string) => void;
   activeSessionId: number | null;
+  pickingRoutine: boolean;
   onSelectSession: (sessionId: number | null) => void;
-  onOpenExerciseLogger: (sessionId: number, exerciseId: number) => void;
+  onOpenRoutinePicker: (currentSessionId: number | null) => void;
+  onCloseRoutinePicker: () => void;
+  onOpenExerciseLogger: (
+    sessionId: number,
+    exerciseId: number,
+    options?: { replaceActiveModal?: boolean }
+  ) => void;
   onGoToRoutines: () => void;
 }
 
@@ -39,7 +47,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
   selectedDate,
   onChangeDate,
   activeSessionId,
+  pickingRoutine,
   onSelectSession,
+  onOpenRoutinePicker,
+  onCloseRoutinePicker,
   onOpenExerciseLogger,
   onGoToRoutines,
 }) => {
@@ -50,11 +61,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
     setSessionExerciseSkip,
   } = useWorkoutStore();
 
-  const [pickingRoutine, setPickingRoutine] = useState(false);
   const [showAdhocModal, setShowAdhocModal] = useState(false);
   const [adhocQuery, setAdhocQuery] = useState('');
   const [skipModalExercise, setSkipModalExercise] = useState<Exercise | null>(null);
   const [skipNote, setSkipNote] = useState('');
+
+  useModalBackButton(skipModalExercise !== null, () => setSkipModalExercise(null));
+  useModalBackButton(showAdhocModal, () => setShowAdhocModal(false));
 
   const exMap = useMemo(
     () => new Map(db.exercises.map((e) => [e.exercise_id, e])),
@@ -201,7 +214,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
           className="btn--icon"
           aria-label="Previous day"
           onClick={() => {
-            setPickingRoutine(false);
             onSelectSession(null);
             onChangeDate(shiftDate(selectedDate, -1));
           }}
@@ -217,7 +229,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
             value={selectedDate}
             onChange={(e) => {
               if (!e.target.value) return;
-              setPickingRoutine(false);
               onSelectSession(null);
               onChangeDate(e.target.value);
             }}
@@ -231,7 +242,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
           className="btn--icon"
           aria-label="Next day"
           onClick={() => {
-            setPickingRoutine(false);
             onSelectSession(null);
             onChangeDate(shiftDate(selectedDate, 1));
           }}
@@ -254,7 +264,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
               <button
                 type="button"
                 className="btn btn--ghost btn--sm"
-                onClick={() => setPickingRoutine(false)}
+                onClick={onCloseRoutinePicker}
               >
                 Back to session
               </button>
@@ -299,7 +309,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     className="routine-pick-card"
                     onClick={() => {
                       const session = startOrResumeSession(selectedDate, rt.routine_id);
-                      setPickingRoutine(false);
                       onSelectSession(session.session_id);
                     }}
                   >
@@ -343,7 +352,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
               id="switch-routine-btn"
               type="button"
               className="btn btn--secondary btn--sm"
-              onClick={() => setPickingRoutine(true)}
+              onClick={() => onOpenRoutinePicker(currentSession.session_id)}
             >
               Switch
             </button>
@@ -650,8 +659,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     style={{ padding: '12px 14px' }}
                     onClick={() => {
                       addAdhocExerciseToSession(currentSession.session_id, ex.exercise_id);
+                      onOpenExerciseLogger(currentSession.session_id, ex.exercise_id, {
+                        replaceActiveModal: true,
+                      });
                       setShowAdhocModal(false);
-                      onOpenExerciseLogger(currentSession.session_id, ex.exercise_id);
                     }}
                   >
                     <div className="row-wrap" style={{ gap: 6 }}>

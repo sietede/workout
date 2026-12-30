@@ -23,6 +23,7 @@ import {
   getNextSetPrefill,
   hasSetupInfo,
 } from '../domain/workoutLogic';
+import { useModalBackButton } from '../hooks/useAppNavigation';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { useWorkoutStore } from '../hooks/useWorkoutStore';
 import { type SetLog, WEIGHT_MODE_LABELS } from '../types/models';
@@ -136,6 +137,8 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   const [editFailure, setEditFailure] = useState(false);
   const [editMore, setEditMore] = useState(false);
   const [editInjury, setEditInjury] = useState(false);
+
+  useModalBackButton(editingSet !== null, () => setEditingSet(null));
 
   // Keep screen awake during an active lifting stopwatch
   useWakeLock(phase === 'active');

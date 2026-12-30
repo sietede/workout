@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useModalBackButton } from '../hooks/useAppNavigation';
 import { type RoutineExerciseInput, useWorkoutStore } from '../hooks/useWorkoutStore';
 import type { Routine } from '../types/models';
 import { ExerciseModal } from './ExerciseModal';
@@ -29,6 +30,7 @@ const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
   onClose,
   onSave,
 }) => {
+  useModalBackButton(true, onClose);
   const { db, addExercise } = useWorkoutStore();
   const [name, setName] = useState(routine?.name ?? '');
   const [items, setItems] = useState<RoutineExerciseInput[]>(initialItems);

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import { useModalBackButton } from '../hooks/useAppNavigation';
 import {
   type Exercise,
   KNOWN_SETTING_FIELDS,
@@ -16,6 +17,7 @@ interface ExerciseModalProps {
 }
 
 export const ExerciseModal: React.FC<ExerciseModalProps> = ({ initial, onClose, onSave }) => {
+  useModalBackButton(true, onClose);
   const [name, setName] = useState(initial?.name ?? '');
   const [machineId, setMachineId] = useState(initial?.machine_id ?? '');
   const [weightMode, setWeightMode] = useState<WeightMode>(initial?.weight_mode ?? 'total');

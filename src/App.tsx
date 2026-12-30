@@ -1,23 +1,33 @@
 import React, { useState } from 'react';
 import { Cloud, CloudOff, RefreshCw } from 'lucide-react';
-import { BottomNav, type NavTab } from './components/BottomNav';
+import { BottomNav } from './components/BottomNav';
 import { ExercisesView } from './components/ExercisesView';
 import { RoutinesView } from './components/RoutinesView';
 import { SetLoggerView } from './components/SetLoggerView';
 import { SettingsSyncView } from './components/SettingsSyncView';
 import { TodayView } from './components/TodayView';
 import { getLocalDateIso } from './domain/workoutLogic';
+import { NavigationProvider, useAppNavigation } from './hooks/useAppNavigation';
 import { useWorkoutStore, WorkoutStoreProvider } from './hooks/useWorkoutStore';
 
 const AppContent: React.FC = () => {
   const { loaded, syncStatus } = useWorkoutStore();
-  const [activeTab, setActiveTab] = useState<NavTab>('today');
+  const {
+    route,
+    goToTab,
+    selectSession,
+    openRoutinePicker,
+    closeRoutinePicker,
+    openExercise,
+    goBackOneLevel,
+  } = useAppNavigation();
+
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
-  const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
-  const [loggingTarget, setLoggingTarget] = useState<{
-    sessionId: number;
-    exerciseId: number;
-  } | null>(null);
+
+  const loggingTarget =
+    route.tab === 'today' && route.sessionId !== null && route.exerciseId !== null
+      ? { sessionId: route.sessionId, exerciseId: route.exerciseId }
+      : null;
 
   const renderSyncBadge = () => {
     switch (syncStatus) {
@@ -26,10 +36,7 @@ const AppContent: React.FC = () => {
           <button
             type="button"
             className="sync-pill sync-pill--synced"
-            onClick={() => {
-              setLoggingTarget(null);
-              setActiveTab('sync');
-            }}
+            onClick={() => goToTab('sync')}
           >
             <Cloud size={13} />
             Synced
@@ -40,10 +47,7 @@ const AppContent: React.FC = () => {
           <button
             type="button"
             className="sync-pill sync-pill--syncing"
-            onClick={() => {
-              setLoggingTarget(null);
-              setActiveTab('sync');
-            }}
+            onClick={() => goToTab('sync')}
           >
             <RefreshCw size={13} />
             Syncing…
@@ -54,10 +58,7 @@ const AppContent: React.FC = () => {
           <button
             type="button"
             className="sync-pill sync-pill--pending"
-            onClick={() => {
-              setLoggingTarget(null);
-              setActiveTab('sync');
-            }}
+            onClick={() => goToTab('sync')}
           >
             <Cloud size={13} />
             Pending
@@ -68,10 +69,7 @@ const AppContent: React.FC = () => {
           <button
             type="button"
             className="sync-pill sync-pill--error"
-            onClick={() => {
-              setLoggingTarget(null);
-              setActiveTab('sync');
-            }}
+            onClick={() => goToTab('sync')}
           >
             <CloudOff size={13} />
             Sync error
@@ -82,10 +80,7 @@ const AppContent: React.FC = () => {
           <button
             type="button"
             className="sync-pill"
-            onClick={() => {
-              setLoggingTarget(null);
-              setActiveTab('sync');
-            }}
+            onClick={() => goToTab('sync')}
           >
             <Cloud size={13} />
             Local
@@ -120,22 +115,25 @@ const AppContent: React.FC = () => {
             key={`${loggingTarget.sessionId}-${loggingTarget.exerciseId}`}
             sessionId={loggingTarget.sessionId}
             exerciseId={loggingTarget.exerciseId}
-            onBack={() => setLoggingTarget(null)}
+            onBack={goBackOneLevel}
           />
-        ) : activeTab === 'today' ? (
+        ) : route.tab === 'today' ? (
           <TodayView
             selectedDate={selectedDate}
             onChangeDate={setSelectedDate}
-            activeSessionId={activeSessionId}
-            onSelectSession={setActiveSessionId}
-            onOpenExerciseLogger={(sessionId, exerciseId) =>
-              setLoggingTarget({ sessionId, exerciseId })
+            activeSessionId={route.sessionId}
+            pickingRoutine={route.pickingRoutine}
+            onSelectSession={(sessionId) => selectSession(sessionId)}
+            onOpenRoutinePicker={openRoutinePicker}
+            onCloseRoutinePicker={closeRoutinePicker}
+            onOpenExerciseLogger={(sessionId, exerciseId, opts) =>
+              openExercise(sessionId, exerciseId, opts)
             }
-            onGoToRoutines={() => setActiveTab('routines')}
+            onGoToRoutines={() => goToTab('routines')}
           />
-        ) : activeTab === 'routines' ? (
+        ) : route.tab === 'routines' ? (
           <RoutinesView />
-        ) : activeTab === 'exercises' ? (
+        ) : route.tab === 'exercises' ? (
           <ExercisesView />
         ) : (
           <SettingsSyncView />
@@ -144,11 +142,8 @@ const AppContent: React.FC = () => {
 
       {!loggingTarget && (
         <BottomNav
-          activeTab={activeTab}
-          onChange={(tab) => {
-            setLoggingTarget(null);
-            setActiveTab(tab);
-          }}
+          activeTab={route.tab}
+          onChange={(tab) => goToTab(tab)}
         />
       )}
     </div>
@@ -158,7 +153,9 @@ const AppContent: React.FC = () => {
 export function App() {
   return (
     <WorkoutStoreProvider>
-      <AppContent />
+      <NavigationProvider>
+        <AppContent />
+      </NavigationProvider>
     </WorkoutStoreProvider>
   );
 }
