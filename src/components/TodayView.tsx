@@ -441,6 +441,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                         ) : item.todaySummary ? (
                           <>
                             <span className="mono">
+                              Max:{' '}
                               {isBodyweight
                                 ? `${item.todaySummary.maxReps} reps`
                                 : `${item.todaySummary.maxWeight ?? 0} ${item.exercise.unit} × ${
