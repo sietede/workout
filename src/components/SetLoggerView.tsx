@@ -1,53 +1,57 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   ChevronDown,
   ChevronUp,
   Pencil,
-  Play,
-  Settings2,
-  Square,
-  Timer,
+  Plus,
+  RotateCcw,
+  SkipForward,
   Trash2,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   computeTotalWeight,
   formatCompactDuration,
-  formatDurationClock,
   formatShortDate,
   getExerciseConfiguredSettings,
+  getLastRoutineExerciseSkip,
   getLastRoutineExerciseSummary,
   getNextSetPrefill,
   hasSetupInfo,
 } from '../domain/workoutLogic';
 import { useModalBackButton } from '../hooks/useAppNavigation';
-import { useWakeLock } from '../hooks/useWakeLock';
 import { useWorkoutStore } from '../hooks/useWorkoutStore';
 import { type SetLog, WEIGHT_MODE_LABELS } from '../types/models';
-
-type TimerPhase = 'ready' | 'active' | 'confirm';
 
 interface SetLoggerViewProps {
   sessionId: number;
   exerciseId: number;
+  setupExpanded: boolean;
+  onSetSetupExpanded: (expanded: boolean) => void;
   onBack: () => void;
+}
+
+function formatSkipLabel(workoutDate: string, note: string): string {
+  const dateLabel = formatShortDate(workoutDate);
+  const trimmed = note.trim();
+  if (!trimmed) return `Skipped ${dateLabel}`;
+  const isInjury = trimmed.toLowerCase().includes('injury');
+  return isInjury ? `Skipped ${dateLabel} · 🩹 ${trimmed}` : `Skipped ${dateLabel} · ${trimmed}`;
 }
 
 export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   sessionId,
   exerciseId,
+  setupExpanded,
+  onSetSetupExpanded,
   onBack,
 }) => {
-  const { db, logSet, updateSet, deleteSet } = useWorkoutStore();
+  const { db, logSet, updateSet, deleteSet, setSessionExerciseSkip } = useWorkoutStore();
 
   const session = db.sessions.find((s) => s.session_id === sessionId);
   const exercise = db.exercises.find((e) => e.exercise_id === exerciseId);
-  const routine = session
-    ? db.routines.find((r) => r.routine_id === session.routine_id)
-    : undefined;
 
   const targetSets = useMemo(() => {
     if (!session) return 4;
@@ -65,6 +69,14 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
     [db.sets, exerciseId, sessionId]
   );
 
+  const todaySessionExercise = useMemo(
+    () =>
+      db.sessionExercises.find(
+        (se) => se.session_id === sessionId && se.exercise_id === exerciseId
+      ) ?? null,
+    [db.sessionExercises, exerciseId, sessionId]
+  );
+
   const lastSummary = useMemo(() => {
     if (!session) return null;
     return getLastRoutineExerciseSummary(
@@ -76,6 +88,17 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
     );
   }, [db.sessions, db.sets, exerciseId, session, sessionId]);
 
+  const lastSkip = useMemo(() => {
+    if (!session) return null;
+    return getLastRoutineExerciseSkip(
+      exerciseId,
+      session.routine_id,
+      sessionId,
+      db.sessions,
+      db.sessionExercises
+    );
+  }, [db.sessionExercises, db.sessions, exerciseId, session, sessionId]);
+
   const configuredSettings = useMemo(
     () => (exercise ? getExerciseConfiguredSettings(exercise) : []),
     [exercise]
@@ -83,16 +106,13 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   const exerciseHasSetup = exercise ? hasSetupInfo(exercise) : false;
   const isBodyweight = exercise?.weight_mode === 'bodyweight';
 
-  // Smart Auto-Collapsing Setup Header:
-  // Auto-open before Set 1 when settings/ID/cue exist; auto-collapsed once >=1 set logged today.
-  const [setupExpanded, setSetupExpanded] = useState<boolean>(
-    () => exerciseHasSetup && todaySets.length === 0
-  );
   const [lastSessionExpanded, setLastSessionExpanded] = useState(false);
 
   // Form inputs (pre-populated)
   const initialPrefill = useMemo(() => {
-    if (!exercise || !session) return { weight: 0 as number | null, reps: 10, source: 'default' as const };
+    if (!exercise || !session) {
+      return { weight: 0 as number | null, reps: 10, source: 'default' as const };
+    }
     return getNextSetPrefill(
       exercise,
       session.routine_id,
@@ -114,23 +134,11 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
     todaySets.length > 0 ? Boolean(todaySets[todaySets.length - 1].injury) : false
   );
 
-  // Dual-Stopwatch 3-state machine
-  const [phase, setPhase] = useState<TimerPhase>('ready');
-  const [activeStartedAtMs, setActiveStartedAtMs] = useState<number | null>(null);
-  const [pendingEndedAtMs, setPendingEndedAtMs] = useState<number | null>(null);
-  const [capturedSetDurationSec, setCapturedSetDurationSec] = useState<number | null>(null);
-  const [capturedRestDurationSec, setCapturedRestDurationSec] = useState<number | null>(null);
+  // Split-button popover for logging an extra set after reaching targetSets
+  const [extraSetMenuOpen, setExtraSetMenuOpen] = useState(false);
+  const splitBtnRef = useRef<HTMLDivElement | null>(null);
 
-  // Rest timer anchor: defaults to the last set's ended_at (if sets already logged today)
-  const [restAnchorMs, setRestAnchorMs] = useState<number | null>(() => {
-    if (todaySets.length === 0) return null;
-    const lastSet = todaySets[todaySets.length - 1];
-    const ts = lastSet.ended_at ?? lastSet.logged_at;
-    const parsed = Date.parse(ts);
-    return Number.isNaN(parsed) ? null : parsed;
-  });
-
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  // Edit set modal state
   const [editingSet, setEditingSet] = useState<SetLog | null>(null);
   const [editWeight, setEditWeight] = useState('');
   const [editReps, setEditReps] = useState('');
@@ -138,17 +146,30 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   const [editMore, setEditMore] = useState(false);
   const [editInjury, setEditInjury] = useState(false);
 
+  // Skip whole exercise modal state
+  const [showSkipModal, setShowSkipModal] = useState(false);
+  const [skipNote, setSkipNote] = useState('');
+
   useModalBackButton(editingSet !== null, () => setEditingSet(null));
+  useModalBackButton(showSkipModal, () => setShowSkipModal(false));
 
-  // Keep screen awake during an active lifting stopwatch
-  useWakeLock(phase === 'active');
-
-  // 250ms tick whenever any stopwatch is active
   useEffect(() => {
-    if (phase !== 'active' && restAnchorMs === null) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [phase, restAnchorMs]);
+    if (!extraSetMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (splitBtnRef.current && !splitBtnRef.current.contains(e.target as Node)) {
+        setExtraSetMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExtraSetMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [extraSetMenuOpen]);
 
   if (!session || !exercise) {
     return (
@@ -180,48 +201,19 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
     setRepsStr(String(Math.max(0, current + delta)));
   };
 
-  const restElapsedSec =
-    restAnchorMs !== null ? Math.max(0, Math.floor((nowMs - restAnchorMs) / 1000)) : 0;
-  const activeElapsedSec =
-    activeStartedAtMs !== null ? Math.max(0, Math.floor((nowMs - activeStartedAtMs) / 1000)) : 0;
-
-  const handleStartSet = () => {
+  const handleLogSet = () => {
     const now = Date.now();
-    const restSec =
-      restAnchorMs !== null ? Math.max(0, Math.round((now - restAnchorMs) / 1000)) : null;
-    setCapturedRestDurationSec(restSec);
-    setActiveStartedAtMs(now);
-    setPendingEndedAtMs(null);
-    setCapturedSetDurationSec(null);
-    setNowMs(now);
-    setPhase('active');
-  };
+    const nowIso = new Date(now).toISOString();
 
-  const handleCancelActiveSet = () => {
-    setActiveStartedAtMs(null);
-    setCapturedRestDurationSec(null);
-    setPhase('ready');
-  };
-
-  const handleEndSet = () => {
-    const now = Date.now();
-    const setDur =
-      activeStartedAtMs !== null ? Math.max(1, Math.round((now - activeStartedAtMs) / 1000)) : null;
-    setPendingEndedAtMs(now);
-    setCapturedSetDurationSec(setDur);
-    // CRITICAL UX RULE: Rest Stopwatch starts IMMEDIATELY on End Set (not on Save)
-    setRestAnchorMs(now);
-    setNowMs(now);
-    setPhase('confirm');
-  };
-
-  const commitSet = (timed: boolean) => {
-    const now = Date.now();
-    const restSec = timed
-      ? capturedRestDurationSec
-      : restAnchorMs !== null
-        ? Math.max(0, Math.round((now - restAnchorMs) / 1000))
-        : null;
+    // Silently compute rest interval from previous logged set today (for offline/Sheets analysis)
+    let restSec: number | null = null;
+    if (todaySets.length > 0) {
+      const prevSet = todaySets[todaySets.length - 1];
+      const prevTs = Date.parse(prevSet.logged_at || prevSet.ended_at || '');
+      if (!Number.isNaN(prevTs)) {
+        restSec = Math.max(0, Math.round((now - prevTs) / 1000));
+      }
+    }
 
     logSet({
       session_id: session.session_id,
@@ -233,31 +225,18 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
       to_failure: toFailure,
       could_do_more: couldDoMore,
       injury,
-      started_at: timed && activeStartedAtMs ? new Date(activeStartedAtMs).toISOString() : null,
-      ended_at:
-        timed && pendingEndedAtMs
-          ? new Date(pendingEndedAtMs).toISOString()
-          : new Date(now).toISOString(),
-      set_duration_sec: timed ? capturedSetDurationSec : null,
+      started_at: null,
+      ended_at: nowIso,
+      set_duration_sec: null,
       rest_duration_sec: restSec,
     });
 
-    // Auto-collapse setup header once Set 1 is logged
-    setSetupExpanded(false);
-    // Reset effort flags for the next set while keeping weight, reps, AND injury sticky!
+    // Auto-collapse setup card once a set is logged
+    onSetSetupExpanded(false);
+    setExtraSetMenuOpen(false);
+    // Reset Easy/Failure for the next set while keeping weight, reps, AND injury sticky!
     setToFailure(false);
     setCouldDoMore(false);
-
-    if (!timed) {
-      setRestAnchorMs(now);
-      setNowMs(now);
-    }
-
-    setActiveStartedAtMs(null);
-    setPendingEndedAtMs(null);
-    setCapturedSetDurationSec(null);
-    setCapturedRestDurationSec(null);
-    setPhase('ready');
   };
 
   const openEditSetModal = (set: SetLog) => {
@@ -270,47 +249,12 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   };
 
   const currentSetNumber = todaySets.length + 1;
+  const targetReached = todaySets.length >= targetSets;
+  const isSkippedToday = todaySessionExercise?.status === 'skipped';
 
   return (
     <section className="stack-md" aria-label={`Logging ${exercise.name}`}>
-      {/* Header Row with Smart Collapsible Setup Pill */}
-      <div className="logger-header">
-        <div className="logger-title-wrap">
-          <button
-            id="logger-back-btn"
-            type="button"
-            className="btn--icon"
-            aria-label={`Back to ${routine?.name ?? 'routine'}`}
-            onClick={onBack}
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <div style={{ minWidth: 0 }}>
-            <h1 className="logger-title">{exercise.name}</h1>
-            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-              {routine?.name ?? 'Workout'}
-              {exercise.weight_mode !== 'total' &&
-                ` · ${WEIGHT_MODE_LABELS[exercise.weight_mode].badge}`}
-            </div>
-          </div>
-        </div>
-
-        {exerciseHasSetup && (
-          <button
-            id="toggle-setup-btn"
-            type="button"
-            className="settings-pill-btn"
-            aria-expanded={setupExpanded}
-            onClick={() => setSetupExpanded((v) => !v)}
-          >
-            <Settings2 size={14} color="var(--accent-amber)" />
-            {exercise.machine_id ? `#${exercise.machine_id}` : 'Setup'}
-            {setupExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
-        )}
-      </div>
-
-      {/* Smart Auto-Collapsing Setup Glance Card (only shown when expanded & has configured setup) */}
+      {/* Smart Auto-Collapsing Setup Glance Card (toggle lives in fixed top bar) */}
       {exerciseHasSetup && setupExpanded && (
         <div id="setup-glance-card" className="setup-card">
           <div className="row-between">
@@ -321,7 +265,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               type="button"
               className="btn btn--ghost btn--sm"
               style={{ minHeight: 28, padding: '0 8px' }}
-              onClick={() => setSetupExpanded(false)}
+              onClick={() => onSetSetupExpanded(false)}
             >
               Hide
             </button>
@@ -350,6 +294,18 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
         </div>
       )}
 
+      {/* Prior Session Skip Notice (if skipped in most recent session of this routine) */}
+      {lastSkip && (
+        <div id="last-skip-banner" className="last-session-strip" role="status">
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="badge badge--injury">
+              {formatSkipLabel(lastSkip.workoutDate, lastSkip.note)}
+            </span>
+            <span className="text-muted">in last session</span>
+          </div>
+        </div>
+      )}
+
       {/* Unobtrusive Tappable Last-Session Glance Strip */}
       {lastSummary && (
         <button
@@ -371,7 +327,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               </strong>
               <span className="text-muted">· {lastSummary.sets.length} sets</span>
               {lastSummary.effortHint === 'more' && (
-                <span className="badge badge--more">↑ More</span>
+                <span className="badge badge--more">↑ Easy</span>
               )}
               {lastSummary.effortHint === 'failure' && (
                 <span className="badge badge--failure">🥵 Failure</span>
@@ -397,49 +353,23 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
         </button>
       )}
 
-      {/* Dual-Stopwatch & Set Counter Banner */}
-      <div
-        className={`timer-strip ${
-          phase === 'active'
-            ? 'timer-strip--active'
-            : phase === 'confirm'
-              ? 'timer-strip--confirm'
-              : ''
-        }`}
-      >
-        <div>
-          <div className="set-counter-label">
-            Set {currentSetNumber} of {targetSets}
-          </div>
-          {phase === 'confirm' && capturedSetDurationSec !== null && (
-            <div className="mono" style={{ fontSize: '0.75rem', color: 'var(--accent-green)' }}>
-              Set: {formatCompactDuration(capturedSetDurationSec)} · confirm &amp; save
-            </div>
+      {/* Main Front-and-Center Set Inputs Card */}
+      <div className="surface-card stack-md">
+        <div className="row-between">
+          <span className="set-counter-label">
+            {targetReached
+              ? `Completed (${todaySets.length}/${targetSets} sets)`
+              : `Set ${currentSetNumber} of ${targetSets}`}
+          </span>
+          {targetReached ? (
+            <span className="badge badge--done">Target reached ✓</span>
+          ) : (
+            <span className="badge badge--neutral badge--mono">
+              {todaySets.length}/{targetSets} logged
+            </span>
           )}
         </div>
 
-        {phase === 'active' ? (
-          <div id="active-stopwatch" className="timer-readout timer-readout--active">
-            <span className="live-dot" />
-            <span>LIFTING {formatDurationClock(activeElapsedSec)}</span>
-          </div>
-        ) : (
-          <div
-            id="rest-stopwatch"
-            className={`timer-readout ${
-              phase === 'confirm' ? 'timer-readout--confirm' : 'timer-readout--rest'
-            }`}
-          >
-            <Timer size={16} />
-            <span>
-              {restAnchorMs !== null ? `REST ${formatDurationClock(restElapsedSec)}` : 'READY'}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Main Front-and-Center Set Inputs Card */}
-      <div className="surface-card stack-md">
         {!isBodyweight && (
           <div className="stepper-block">
             <div className="stepper-header">
@@ -564,7 +494,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               <span className="effort-arrow-green" aria-hidden="true">
                 ↑
               </span>
-              <span>More</span>
+              <span>Easy</span>
             </button>
 
             <button
@@ -616,21 +546,51 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
       </div>
 
       {/* Today's Completed Sets List */}
-      <div>
-        <div className="row-between" style={{ marginBottom: 8 }}>
+      <div className="stack-sm">
+        <div className="row-between">
           <span className="section-label" style={{ margin: 0 }}>
             Today&apos;s Sets ({todaySets.length})
           </span>
-          {todaySets.length >= targetSets && (
-            <span className="badge badge--done">Target reached ✓</span>
-          )}
         </div>
 
         {todaySets.length === 0 ? (
-          <p className="field-hint">
-            No sets logged for {exercise.name} yet today. Tap <strong>Start Set</strong> to time
-            your set, or <strong>Quick Log</strong> to log right away.
-          </p>
+          <div className="stack-sm">
+            <p className="field-hint">
+              No sets logged for {exercise.name} yet today.
+            </p>
+            {isSkippedToday ? (
+              <div className="logged-set-row">
+                <span className="badge badge--skipped">
+                  Skipped today
+                  {todaySessionExercise?.note ? ` · ${todaySessionExercise.note}` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  onClick={() =>
+                    setSessionExerciseSkip(session.session_id, exercise.exercise_id, false)
+                  }
+                >
+                  <RotateCcw size={14} />
+                  Restore
+                </button>
+              </div>
+            ) : (
+              <button
+                id="logger-skip-exercise-btn"
+                type="button"
+                className="btn btn--secondary btn--sm"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => {
+                  setSkipNote('Injury');
+                  setShowSkipModal(true);
+                }}
+              >
+                <SkipForward size={14} />
+                Skip exercise today (Injury / Busy)
+              </button>
+            )}
+          </div>
         ) : (
           <div className="stack-sm">
             {todaySets.map((set) => (
@@ -642,7 +602,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                       ? `${set.reps} reps`
                       : `${set.weight_entered ?? 0} ${exercise.unit} × ${set.reps}`}
                   </span>
-                  {set.could_do_more && <span className="badge badge--more">↑ More</span>}
+                  {set.could_do_more && <span className="badge badge--more">↑ Easy</span>}
                   {set.to_failure && <span className="badge badge--failure">🥵 Failure</span>}
                   {set.injury && <span className="badge badge--injury">🩹 Injury</span>}
                   {set.set_duration_sec !== null && (
@@ -666,82 +626,164 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
         )}
       </div>
 
-      {/* Sticky Bottom Thumb Action Bar (3-state machine) */}
+      {/* Sticky Bottom Thumb Action Bar */}
       <div className="sticky-action-bar">
-        {phase === 'ready' && (
-          <>
-            <button
-              id="start-set-btn"
-              type="button"
-              className="btn btn--primary sticky-primary"
-              onClick={handleStartSet}
-            >
-              <Play size={18} fill="currentColor" />
-              Start Set {currentSetNumber}
-            </button>
-            <button
-              id="quick-log-btn"
-              type="button"
-              className="btn btn--secondary sticky-secondary"
-              onClick={() => commitSet(false)}
-              title="Log set immediately without timing"
-            >
-              <Zap size={16} />
-              Quick Log
-            </button>
-          </>
-        )}
+        {!targetReached ? (
+          <button
+            id="log-set-btn"
+            type="button"
+            className="btn btn--primary sticky-primary"
+            onClick={handleLogSet}
+          >
+            <Check size={18} />
+            Log Set {currentSetNumber}
+          </button>
+        ) : (
+          <div className="split-btn-wrap" ref={splitBtnRef}>
+            {extraSetMenuOpen && (
+              <div id="extra-set-popover" className="split-popover" role="menu">
+                <button
+                  id="log-extra-set-btn"
+                  type="button"
+                  role="menuitem"
+                  className="split-popover-item"
+                  onClick={handleLogSet}
+                >
+                  <Plus size={16} color="var(--accent-amber)" />
+                  Log Set {currentSetNumber} (Extra Set)
+                </button>
+              </div>
+            )}
 
-        {phase === 'active' && (
-          <>
-            <button
-              id="end-set-btn"
-              type="button"
-              className="btn btn--danger sticky-primary"
-              onClick={handleEndSet}
-            >
-              <Square size={16} fill="currentColor" />
-              End Set ({formatDurationClock(activeElapsedSec)})
-            </button>
-            <button
-              id="cancel-set-timer-btn"
-              type="button"
-              className="btn btn--secondary sticky-secondary"
-              onClick={handleCancelActiveSet}
-            >
-              Cancel
-            </button>
-          </>
-        )}
-
-        {phase === 'confirm' && (
-          <>
-            <button
-              id="save-set-btn"
-              type="button"
-              className="btn btn--green sticky-primary"
-              onClick={() => commitSet(true)}
-            >
-              <Check size={18} />
-              Save Set {currentSetNumber}
-              {capturedSetDurationSec !== null
-                ? ` (${formatCompactDuration(capturedSetDurationSec)})`
-                : ''}
-            </button>
-            <button
-              type="button"
-              className="btn btn--secondary sticky-secondary"
-              onClick={() => setPhase('ready')}
-            >
-              Discard
-            </button>
-          </>
+            <div className="split-btn-group">
+              <button
+                id="back-to-routine-btn"
+                type="button"
+                className="split-btn-main"
+                onClick={onBack}
+              >
+                <ArrowLeft size={18} />
+                Back to Routine
+              </button>
+              <button
+                id="extra-set-menu-btn"
+                type="button"
+                className="split-btn-trigger"
+                aria-label="Extra set options"
+                aria-haspopup="menu"
+                aria-expanded={extraSetMenuOpen}
+                onClick={() => setExtraSetMenuOpen((v) => !v)}
+              >
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="currentColor"
+                  aria-hidden="true"
+                  style={{
+                    transform: extraSetMenuOpen ? 'rotate(180deg)' : 'none',
+                    transition: 'transform 0.15s ease',
+                  }}
+                >
+                  <path d="M6 3L11 9H1L6 3Z" />
+                </svg>
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
+      {/* Skip Exercise Modal */}
+      {showSkipModal && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="logger-skip-modal-title"
+        >
+          <form
+            className="modal-panel"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setSessionExerciseSkip(session.session_id, exercise.exercise_id, true, skipNote);
+              setShowSkipModal(false);
+              onBack();
+            }}
+          >
+            <div className="row-between">
+              <h2
+                id="logger-skip-modal-title"
+                className="page-title"
+                style={{ fontSize: '1.1rem' }}
+              >
+                Skip {exercise.name}
+              </h2>
+              <button
+                type="button"
+                className="btn--icon"
+                onClick={() => setShowSkipModal(false)}
+                aria-label="Close skip dialog"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="logger-skip-note-input">
+                Reason / Note (optional)
+              </label>
+              <input
+                id="logger-skip-note-input"
+                className="input"
+                type="text"
+                placeholder="e.g. Injury, Machine occupied"
+                value={skipNote}
+                onChange={(e) => setSkipNote(e.target.value)}
+                autoFocus
+              />
+              <div className="row-wrap" style={{ marginTop: 4 }}>
+                {['Injury', 'Machine occupied', 'Out of time'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`btn btn--sm ${
+                      skipNote === preset ? 'btn--primary' : 'btn--secondary'
+                    }`}
+                    onClick={() => setSkipNote(preset)}
+                  >
+                    {preset === 'Injury' ? '🩹 Injury' : preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="row-between">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => setShowSkipModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                id="logger-confirm-skip-btn"
+                type="submit"
+                className="btn btn--primary"
+                style={{ flex: 1 }}
+              >
+                Mark Skipped
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Edit / Delete Logged Set Modal */}
       {editingSet && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-set-title">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-set-title"
+        >
           <form
             className="modal-panel"
             onSubmit={(e) => {
@@ -818,7 +860,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
                 }}
               >
                 <span className="effort-arrow-green">↑</span>
-                More
+                Easy
               </button>
               <button
                 type="button"
@@ -861,7 +903,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               <button
                 type="button"
                 className="btn btn--secondary"
-                style={{ color: '#fca5a5' }}
+                style={{ color: 'var(--text-failure)' }}
                 onClick={() => {
                   deleteSet(editingSet.set_id);
                   setEditingSet(null);

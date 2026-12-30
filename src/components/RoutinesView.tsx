@@ -224,7 +224,7 @@ const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
                         <button
                           type="button"
                           className="btn--icon"
-                          style={{ minWidth: 30, minHeight: 32, color: '#fca5a5' }}
+                          style={{ minWidth: 30, minHeight: 32, color: 'var(--text-failure)' }}
                           aria-label={`Remove ${ex.name}`}
                           onClick={() =>
                             setItems((prev) =>

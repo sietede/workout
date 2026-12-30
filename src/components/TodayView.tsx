@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   formatShortDate,
+  getLastRoutineExerciseSkip,
   getLastRoutineExerciseSummary,
   getLocalDateIso,
   getUpNextExerciseId,
@@ -156,6 +157,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
           db.sessions,
           db.sets
         ),
+        lastSkip: getLastRoutineExerciseSkip(
+          exercise.exercise_id,
+          currentSession.routine_id,
+          currentSession.session_id,
+          db.sessions,
+          db.sessionExercises
+        ),
       });
     }
 
@@ -181,6 +189,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
           currentSession.session_id,
           db.sessions,
           db.sets
+        ),
+        lastSkip: getLastRoutineExerciseSkip(
+          exercise.exercise_id,
+          currentSession.routine_id,
+          currentSession.session_id,
+          db.sessions,
+          db.sessionExercises
         ),
       });
     }
@@ -440,10 +455,28 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       <div className="checklist-sub">
                         {isSkipped ? (
                           <span className="badge badge--skipped">
-                            Skipped{item.note ? ` · ${item.note}` : ''}
+                            Skipped
+                            {item.note
+                              ? item.note.toLowerCase().includes('injury')
+                                ? ` · 🩹 ${item.note}`
+                                : ` · ${item.note}`
+                              : ''}
                           </span>
                         ) : (
                           <>
+                            {item.lastSkip && (
+                              <span
+                                className="badge badge--injury"
+                                title="Skipped in the last session of this routine"
+                              >
+                                Skipped {formatShortDate(item.lastSkip.workoutDate)}
+                                {item.lastSkip.note
+                                  ? item.lastSkip.note.toLowerCase().includes('injury')
+                                    ? ` · 🩹 ${item.lastSkip.note}`
+                                    : ` · ${item.lastSkip.note}`
+                                  : ''}
+                              </span>
+                            )}
                             {item.lastSummary ? (
                               <span className="mono">
                                 Last:{' '}
@@ -453,16 +486,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                       item.lastSummary.repsAtMaxWeight
                                     }`}
                               </span>
-                            ) : (
+                            ) : !item.lastSkip ? (
                               <span>First time in this routine</span>
-                            )}
+                            ) : null}
 
                             {item.lastSummary?.effortHint === 'more' && (
                               <span
                                 className="badge badge--more"
-                                title="Last time: felt like you could do more"
+                                title="Last time: felt easy (could do more)"
                               >
-                                ↑ More
+                                ↑ Easy
                               </span>
                             )}
                             {item.lastSummary?.effortHint === 'failure' && (
@@ -521,7 +554,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                         title="Skip exercise with optional note"
                         onClick={() => {
                           setSkipModalExercise(item.exercise);
-                          setSkipNote(item.note);
+                          setSkipNote(item.note || 'Injury');
                         }}
                       >
                         <SkipForward size={14} />
@@ -591,14 +624,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 autoFocus
               />
               <div className="row-wrap" style={{ marginTop: 4 }}>
-                {['Machine occupied', 'Injury', 'Out of time'].map((preset) => (
+                {['Injury', 'Machine occupied', 'Out of time'].map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    className="btn btn--secondary btn--sm"
+                    className={`btn btn--sm ${
+                      skipNote === preset ? 'btn--primary' : 'btn--secondary'
+                    }`}
                     onClick={() => setSkipNote(preset)}
                   >
-                    {preset}
+                    {preset === 'Injury' ? '🩹 Injury' : preset}
                   </button>
                 ))}
               </div>

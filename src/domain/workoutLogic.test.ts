@@ -3,6 +3,7 @@ import {
   computeTotalWeight,
   exportSetsToCsv,
   getExerciseConfiguredSettings,
+  getLastRoutineExerciseSkip,
   getLastRoutineExerciseSummary,
   getNextSetPrefill,
   getUpNextExerciseId,
@@ -10,7 +11,13 @@ import {
   parseSpreadsheetId,
   type SessionExerciseItem,
 } from './workoutLogic';
-import { createEmptyDatabase, type Exercise, type SetLog, type WorkoutSession } from '../types/models';
+import {
+  createEmptyDatabase,
+  type Exercise,
+  type SessionExercise,
+  type SetLog,
+  type WorkoutSession,
+} from '../types/models';
 
 const makeExercise = (overrides: Partial<Exercise> = {}): Exercise => ({
   exercise_id: 1,
@@ -240,6 +247,7 @@ describe('workoutLogic', () => {
         status: 'completed',
         note: '',
         lastSummary: null,
+        lastSkip: null,
       },
       {
         exercise: makeExercise({ exercise_id: 2, name: 'Low Row' }),
@@ -250,6 +258,7 @@ describe('workoutLogic', () => {
         status: 'skipped',
         note: 'Machine occupied',
         lastSummary: null,
+        lastSkip: null,
       },
       {
         exercise: makeExercise({ exercise_id: 3, name: 'Lat Pulldown' }),
@@ -260,6 +269,7 @@ describe('workoutLogic', () => {
         status: 'active',
         note: '',
         lastSummary: null,
+        lastSkip: null,
       },
       {
         exercise: makeExercise({ exercise_id: 4, name: 'Bicep Curl' }),
@@ -270,9 +280,84 @@ describe('workoutLogic', () => {
         status: 'completed',
         note: '',
         lastSummary: null,
+        lastSkip: null,
       },
     ];
     expect(getUpNextExerciseId(items)).toBe(3);
+  });
+
+  it('surfaces skip info from the most recent same-routine session while pre-filling from last completed session', () => {
+    const bench = makeExercise({ exercise_id: 5, name: 'Bench Press', weight_mode: 'half_bar' });
+    const sessions: WorkoutSession[] = [
+      {
+        session_id: 1,
+        workout_date: '2026-12-20',
+        routine_id: 1,
+        started_at: '2026-12-20T10:00:00Z',
+        completed_at: null,
+        notes: '',
+      },
+      {
+        session_id: 2,
+        workout_date: '2026-12-27',
+        routine_id: 1,
+        started_at: '2026-12-27T10:00:00Z',
+        completed_at: null,
+        notes: '',
+      },
+      {
+        session_id: 3,
+        workout_date: '2026-12-30',
+        routine_id: 1,
+        started_at: '2026-12-30T10:00:00Z',
+        completed_at: null,
+        notes: '',
+      },
+    ];
+    const sessionExercises: SessionExercise[] = [
+      {
+        session_id: 2,
+        exercise_id: 5,
+        source: 'routine',
+        status: 'skipped',
+        note: 'Injury',
+      },
+    ];
+    const sets: SetLog[] = [
+      {
+        set_id: 1,
+        session_id: 1,
+        workout_date: '2026-12-20',
+        routine_id: 1,
+        exercise_id: 5,
+        set_number: 1,
+        weight_entered: 75,
+        weight_total: 150,
+        reps: 10,
+        to_failure: false,
+        could_do_more: false,
+        injury: false,
+        started_at: null,
+        ended_at: '2026-12-20T10:05:00Z',
+        set_duration_sec: null,
+        rest_duration_sec: null,
+        logged_at: '2026-12-20T10:05:00Z',
+      },
+    ];
+
+    const lastSkip = getLastRoutineExerciseSkip(5, 1, 3, sessions, sessionExercises);
+    expect(lastSkip).toEqual({
+      sessionId: 2,
+      workoutDate: '2026-12-27',
+      note: 'Injury',
+    });
+
+    // Weight pre-fill still pulls from the last completed session (Dec 20)
+    expect(getNextSetPrefill(bench, 1, 3, [], sessions, sets)).toEqual({
+      weight: 75,
+      reps: 10,
+      source: 'last_session_max',
+    });
   });
 
   it('rebases colliding unsynced local integer IDs across all foreign keys', () => {

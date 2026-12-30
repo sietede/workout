@@ -4,6 +4,7 @@ import {
   type Exercise,
   KNOWN_SETTING_FIELDS,
   type Routine,
+  type SessionExercise,
   type SetLog,
   type UnsyncedTracker,
   type WeightMode,
@@ -260,6 +261,49 @@ export function getNextSetPrefill(
   };
 }
 
+export interface LastSessionSkipInfo {
+  sessionId: number;
+  workoutDate: string;
+  note: string;
+}
+
+/**
+ * Checks whether this exercise was skipped in the most recent prior session of the SAME routine
+ * (e.g. skipped due to Injury), so the user sees why it wasn't performed last time while still
+ * pre-filling weights from the last completed session.
+ */
+export function getLastRoutineExerciseSkip(
+  exerciseId: number,
+  routineId: number,
+  currentSessionId: number | null,
+  sessions: WorkoutSession[],
+  sessionExercises: SessionExercise[]
+): LastSessionSkipInfo | null {
+  const priorSessions = sessions
+    .filter((s) => s.routine_id === routineId && s.session_id !== currentSessionId)
+    .sort((a, b) => {
+      const ka = `${a.workout_date}|${a.started_at}|${String(a.session_id).padStart(10, '0')}`;
+      const kb = `${b.workout_date}|${b.started_at}|${String(b.session_id).padStart(10, '0')}`;
+      return kb.localeCompare(ka);
+    });
+
+  if (priorSessions.length === 0) return null;
+  const latestSession = priorSessions[0];
+  const skipped = sessionExercises.find(
+    (se) =>
+      se.session_id === latestSession.session_id &&
+      se.exercise_id === exerciseId &&
+      se.status === 'skipped'
+  );
+  if (!skipped) return null;
+
+  return {
+    sessionId: latestSession.session_id,
+    workoutDate: latestSession.workout_date,
+    note: skipped.note,
+  };
+}
+
 export interface SessionExerciseItem {
   exercise: Exercise;
   source: 'routine' | 'adhoc';
@@ -269,6 +313,7 @@ export interface SessionExerciseItem {
   status: 'active' | 'completed' | 'skipped';
   note: string;
   lastSummary: LastSessionExerciseSummary | null;
+  lastSkip: LastSessionSkipInfo | null;
 }
 
 /**

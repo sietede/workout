@@ -1,17 +1,26 @@
-import React, { useState } from 'react';
-import { Cloud, CloudOff, RefreshCw } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronUp,
+  Cloud,
+  CloudOff,
+  RefreshCw,
+  Settings2,
+} from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { ExercisesView } from './components/ExercisesView';
 import { RoutinesView } from './components/RoutinesView';
 import { SetLoggerView } from './components/SetLoggerView';
 import { SettingsSyncView } from './components/SettingsSyncView';
 import { TodayView } from './components/TodayView';
-import { getLocalDateIso } from './domain/workoutLogic';
+import { getLocalDateIso, hasSetupInfo } from './domain/workoutLogic';
 import { NavigationProvider, useAppNavigation } from './hooks/useAppNavigation';
 import { useWorkoutStore, WorkoutStoreProvider } from './hooks/useWorkoutStore';
+import { WEIGHT_MODE_LABELS } from './types/models';
 
 const AppContent: React.FC = () => {
-  const { loaded, syncStatus } = useWorkoutStore();
+  const { db, loaded, syncStatus } = useWorkoutStore();
   const {
     route,
     goToTab,
@@ -23,11 +32,58 @@ const AppContent: React.FC = () => {
   } = useAppNavigation();
 
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateIso());
+  const [setupExpandedByKey, setSetupExpandedByKey] = useState<Record<string, boolean>>({});
 
-  const loggingTarget =
-    route.tab === 'today' && route.sessionId !== null && route.exerciseId !== null
-      ? { sessionId: route.sessionId, exerciseId: route.exerciseId }
-      : null;
+  const loggingTarget = useMemo(
+    () =>
+      route.tab === 'today' && route.sessionId !== null && route.exerciseId !== null
+        ? { sessionId: route.sessionId, exerciseId: route.exerciseId }
+        : null,
+    [route.exerciseId, route.sessionId, route.tab]
+  );
+
+  const loggerKey = loggingTarget
+    ? `${loggingTarget.sessionId}-${loggingTarget.exerciseId}`
+    : null;
+
+  const activeLoggerMeta = useMemo(() => {
+    if (!loggingTarget) return null;
+    const session = db.sessions.find((s) => s.session_id === loggingTarget.sessionId);
+    const exercise = db.exercises.find((e) => e.exercise_id === loggingTarget.exerciseId);
+    const routine = session
+      ? db.routines.find((r) => r.routine_id === session.routine_id)
+      : undefined;
+    const todaySetsCount = db.sets.filter(
+      (s) => s.session_id === loggingTarget.sessionId && s.exercise_id === loggingTarget.exerciseId
+    ).length;
+    return {
+      session,
+      exercise,
+      routine,
+      todaySetsCount,
+      exerciseHasSetup: exercise ? hasSetupInfo(exercise) : false,
+    };
+  }, [db.exercises, db.routines, db.sessions, db.sets, loggingTarget]);
+
+  const isSetupExpanded =
+    loggerKey && activeLoggerMeta
+      ? (setupExpandedByKey[loggerKey] ??
+        (activeLoggerMeta.exerciseHasSetup && activeLoggerMeta.todaySetsCount === 0))
+      : false;
+
+  const setSetupExpanded = (next: boolean) => {
+    if (!loggerKey) return;
+    setSetupExpandedByKey((prev) => ({ ...prev, [loggerKey]: next }));
+  };
+
+  const showTopBackButton =
+    loggingTarget !== null || route.pickingRoutine || route.tab !== 'today';
+
+  const topBackLabel = loggingTarget
+    ? `Back to ${activeLoggerMeta?.routine?.name ?? 'routine'}`
+    : route.pickingRoutine
+      ? 'Back to session'
+      : 'Back to Workout';
 
   const renderSyncBadge = () => {
     switch (syncStatus) {
@@ -103,10 +159,54 @@ const AppContent: React.FC = () => {
     <div className="app-shell">
       <header className="top-bar">
         <div className="brand-group">
-          <img src="./icon.svg" alt="" className="brand-logo" />
-          <span className="brand-title">Workout</span>
+          {showTopBackButton ? (
+            <button
+              id="top-back-btn"
+              type="button"
+              className="btn--icon"
+              aria-label={topBackLabel}
+              title={topBackLabel}
+              onClick={goBackOneLevel}
+            >
+              <ChevronLeft size={20} />
+            </button>
+          ) : (
+            <img src="./icon.svg" alt="" className="brand-logo" />
+          )}
+
+          {loggingTarget && activeLoggerMeta?.exercise ? (
+            <div style={{ minWidth: 0 }}>
+              <div className="brand-title">{activeLoggerMeta.exercise.name}</div>
+              <div className="topbar-subtitle">
+                {activeLoggerMeta.routine?.name ?? 'Workout'}
+                {activeLoggerMeta.exercise.weight_mode !== 'total' &&
+                  ` · ${WEIGHT_MODE_LABELS[activeLoggerMeta.exercise.weight_mode].badge}`}
+              </div>
+            </div>
+          ) : (
+            <span className="brand-title">Workout</span>
+          )}
         </div>
-        {renderSyncBadge()}
+
+        {loggingTarget && activeLoggerMeta?.exercise ? (
+          activeLoggerMeta.exerciseHasSetup ? (
+            <button
+              id="toggle-setup-btn"
+              type="button"
+              className="settings-pill-btn"
+              aria-expanded={isSetupExpanded}
+              onClick={() => setSetupExpanded(!isSetupExpanded)}
+            >
+              <Settings2 size={14} color="var(--accent-amber)" />
+              {activeLoggerMeta.exercise.machine_id
+                ? `#${activeLoggerMeta.exercise.machine_id}`
+                : 'Setup'}
+              {isSetupExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          ) : null
+        ) : (
+          renderSyncBadge()
+        )}
       </header>
 
       <main className={`main-content ${loggingTarget ? 'main-content--logger' : ''}`}>
@@ -115,6 +215,8 @@ const AppContent: React.FC = () => {
             key={`${loggingTarget.sessionId}-${loggingTarget.exerciseId}`}
             sessionId={loggingTarget.sessionId}
             exerciseId={loggingTarget.exerciseId}
+            setupExpanded={isSetupExpanded}
+            onSetSetupExpanded={setSetupExpanded}
             onBack={goBackOneLevel}
           />
         ) : route.tab === 'today' ? (
