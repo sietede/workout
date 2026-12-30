@@ -1,3 +1,4 @@
+import { DEFAULT_GOOGLE_CLIENT_ID } from '../config';
 import {
   createEmptyDatabase,
   type SyncConfig,
@@ -27,7 +28,7 @@ export function createDefaultUnsynced(): UnsyncedTracker {
 
 export function createDefaultSyncConfig(): SyncConfig {
   return {
-    googleClientId: (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined) ?? '',
+    googleClientId: DEFAULT_GOOGLE_CLIENT_ID,
     spreadsheetId: '',
     spreadsheetUrl: '',
     spreadsheetTitle: '',
@@ -121,7 +122,13 @@ export async function saveUnsyncedTracker(tracker: UnsyncedTracker): Promise<voi
 
 export async function loadSyncConfig(): Promise<SyncConfig> {
   const stored = await idbGet<SyncConfig>(KEY_SYNC_CONFIG);
-  return stored ? { ...createDefaultSyncConfig(), ...stored } : createDefaultSyncConfig();
+  const defaults = createDefaultSyncConfig();
+  if (!stored) return defaults;
+  return {
+    ...defaults,
+    ...stored,
+    googleClientId: stored.googleClientId?.trim() || defaults.googleClientId,
+  };
 }
 
 export async function saveSyncConfig(config: SyncConfig): Promise<void> {

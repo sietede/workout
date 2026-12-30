@@ -67,8 +67,10 @@ export const SHEET_HEADERS: Record<keyof typeof SHEET_TABS, string[]> = {
 };
 
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
+// Narrow, non-sensitive scope: accesses ONLY workout spreadsheets created/opened by this app
 const SHEETS_SCOPE =
-  'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email';
+  'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
 
 declare global {
   interface Window {
@@ -430,12 +432,71 @@ export async function createWorkoutSpreadsheet(
     spreadsheetUrl: string;
     properties?: { title?: string };
   };
+
+  // Best-effort tag via Drive API so signing in on a new device auto-discovers this sheet
+  try {
+    await fetch(`${DRIVE_API}/${encodeURIComponent(data.spreadsheetId)}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        appProperties: { app: 'workout-tracker' },
+      }),
+    });
+  } catch {
+    // Non-fatal if Drive API isn't enabled yet
+  }
+
   return {
     spreadsheetId: data.spreadsheetId,
     spreadsheetUrl:
       data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${data.spreadsheetId}/edit`,
     title: data.properties?.title || title,
   };
+}
+
+/**
+ * Under the narrow `drive.file` scope, Drive `files.list` returns ONLY files created
+ * or authorized by this app — enabling seamless cross-device sheet auto-discovery.
+ */
+export async function findExistingWorkoutSheet(
+  accessToken: string
+): Promise<RemoteSpreadsheetMeta | null> {
+  try {
+    const query = encodeURIComponent(
+      "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"
+    );
+    const res = await fetch(
+      `${DRIVE_API}?q=${query}&orderBy=modifiedTime desc&pageSize=10&fields=files(id,name,webViewLink,appProperties)`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      files?: Array<{
+        id: string;
+        name?: string;
+        webViewLink?: string;
+        appProperties?: Record<string, string>;
+      }>;
+    };
+    const files = data.files ?? [];
+    if (files.length === 0) return null;
+
+    const preferred =
+      files.find((f) => f.appProperties?.app === 'workout-tracker') ?? files[0];
+    return {
+      spreadsheetId: preferred.id,
+      spreadsheetUrl:
+        preferred.webViewLink || `https://docs.google.com/spreadsheets/d/${preferred.id}/edit`,
+      title: preferred.name || 'Workout Tracker',
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function ensureSpreadsheetSchema(

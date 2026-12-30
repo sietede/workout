@@ -12,6 +12,7 @@ import {
 import {
   createWorkoutSpreadsheet,
   ensureSpreadsheetSchema,
+  findExistingWorkoutSheet,
   GoogleSheetsStorageAdapter,
   requestGoogleAccessToken,
 } from '../db/googleSheetsAdapter';
@@ -95,8 +96,9 @@ interface WorkoutStoreValue {
 
   // Sync & Portability
   updateSyncConfig: (patch: Partial<SyncConfig>) => void;
-  connectGoogleAccount: (clientId?: string) => Promise<void>;
+  connectGoogleAccount: (clientId?: string) => Promise<{ autoLinkedTitle: string | null }>;
   disconnectGoogleAccount: () => void;
+  unlinkSheet: () => void;
   createAndLinkSheet: (title?: string) => Promise<void>;
   linkExistingSheet: (urlOrId: string) => Promise<void>;
   syncNow: () => Promise<void>;
@@ -595,16 +597,33 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   const connectGoogleAccount = useCallback(
-    async (clientIdOverride?: string) => {
+    async (clientIdOverride?: string): Promise<{ autoLinkedTitle: string | null }> => {
       const clientId = (clientIdOverride ?? syncConfigRef.current.googleClientId).trim();
       setSyncError(null);
       const { accessToken: token, email } = await requestGoogleAccessToken(clientId);
       accessTokenRef.current = token;
       setAccessToken(token);
       updateSyncConfig({ googleClientId: clientId, userEmail: email });
+
       if (syncConfigRef.current.spreadsheetId) {
         await performSync(token, syncConfigRef.current.spreadsheetId);
+        return { autoLinkedTitle: syncConfigRef.current.spreadsheetTitle || 'Workout Sheet' };
       }
+
+      // Cross-device auto-discovery: find an existing Workout sheet created by this app
+      const discovered = await findExistingWorkoutSheet(token);
+      if (discovered) {
+        await ensureSpreadsheetSchema(token, discovered.spreadsheetId);
+        updateSyncConfig({
+          spreadsheetId: discovered.spreadsheetId,
+          spreadsheetUrl: discovered.spreadsheetUrl,
+          spreadsheetTitle: discovered.title,
+        });
+        await performSync(token, discovered.spreadsheetId);
+        return { autoLinkedTitle: discovered.title };
+      }
+
+      return { autoLinkedTitle: null };
     },
     [performSync, updateSyncConfig]
   );
@@ -614,6 +633,15 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setAccessToken(null);
     setSyncError(null);
   }, []);
+
+  const unlinkSheet = useCallback(() => {
+    updateSyncConfig({
+      spreadsheetId: '',
+      spreadsheetUrl: '',
+      spreadsheetTitle: '',
+    });
+    setSyncError(null);
+  }, [updateSyncConfig]);
 
   const createAndLinkSheet = useCallback(
     async (title = 'Workout Tracker') => {
@@ -712,6 +740,7 @@ export const WorkoutStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         updateSyncConfig,
         connectGoogleAccount,
         disconnectGoogleAccount,
+        unlinkSheet,
         createAndLinkSheet,
         linkExistingSheet,
         syncNow: () => performSync(),

@@ -1,16 +1,22 @@
 import React, { useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   Cloud,
+  Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
-  HelpCircle,
   Link2,
   LogOut,
+  Plus,
   RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Unlink,
   Upload,
 } from 'lucide-react';
+import { DEFAULT_GOOGLE_CLIENT_ID } from '../config';
 import { exportSetsToCsv, getLocalDateIso } from '../domain/workoutLogic';
 import { useWorkoutStore } from '../hooks/useWorkoutStore';
 import type { WorkoutDatabase } from '../types/models';
@@ -38,27 +44,33 @@ export const SettingsSyncView: React.FC = () => {
     updateSyncConfig,
     connectGoogleAccount,
     disconnectGoogleAccount,
+    unlinkSheet,
     createAndLinkSheet,
     linkExistingSheet,
     syncNow,
     importDatabaseJson,
   } = useWorkoutStore();
 
+  const hasBakedClientId = DEFAULT_GOOGLE_CLIENT_ID.length > 0;
   const [clientIdInput, setClientIdInput] = useState(syncConfig.googleClientId);
-  const [sheetUrlInput, setSheetUrlInput] = useState(syncConfig.spreadsheetUrl || syncConfig.spreadsheetId);
+  const [showAdvancedClientId, setShowAdvancedClientId] = useState(false);
+  const [showManualLink, setShowManualLink] = useState(false);
+  const [sheetUrlInput, setSheetUrlInput] = useState('');
   const [newSheetTitle, setNewSheetTitle] = useState('Workout Tracker');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
-  const [showOauthHelp, setShowOauthHelp] = useState(false);
+  const [copiedOrigin, setCopiedOrigin] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const runAction = async (label: string, fn: () => Promise<void>, successMessage: string) => {
+  const effectiveClientId = (clientIdInput || syncConfig.googleClientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
+
+  const runAction = async (label: string, fn: () => Promise<string | void>) => {
     setBusyAction(label);
     setFeedback(null);
     try {
-      await fn();
-      setFeedback({ kind: 'success', text: successMessage });
+      const msg = await fn();
+      if (msg) setFeedback({ kind: 'success', text: msg });
     } catch (err) {
       setFeedback({
         kind: 'error',
@@ -120,13 +132,23 @@ export const SettingsSyncView: React.FC = () => {
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://sietede.github.io';
 
+  const handleCopyOrigin = async () => {
+    try {
+      await navigator.clipboard.writeText(origin);
+      setCopiedOrigin(true);
+      window.setTimeout(() => setCopiedOrigin(false), 1800);
+    } catch {
+      // Clipboard may be unavailable in insecure contexts
+    }
+  };
+
   return (
     <section className="stack-md" aria-label="Sync and Data">
       <div className="page-header">
         <div>
           <h1 className="page-title">Sync &amp; Data</h1>
           <p className="page-subtitle">
-            Local-first IndexedDB storage + Bring-Your-Own Google Sheet
+            Local-first IndexedDB storage + Private Google Sheets sync
           </p>
         </div>
       </div>
@@ -166,7 +188,7 @@ export const SettingsSyncView: React.FC = () => {
         </div>
       </div>
 
-      {/* BYO Google Sheets Sync Card */}
+      {/* Streamlined Google Sheets Sync Card */}
       <div className="surface-card stack-md">
         <div className="row-between">
           <div className="row-wrap" style={{ gap: 8 }}>
@@ -175,80 +197,131 @@ export const SettingsSyncView: React.FC = () => {
               Google Sheets Backup
             </h2>
           </div>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-            onClick={() => setShowOauthHelp((v) => !v)}
-          >
-            <HelpCircle size={15} />
-            Setup guide
-          </button>
+          <span className="badge badge--neutral" style={{ gap: 4 }}>
+            <ShieldCheck size={12} color="var(--accent-green)" />
+            App files only
+          </span>
         </div>
 
         <p className="field-hint">
-          Syncs 6 structured tabs (<code>Exercises</code>, <code>Routines</code>,{' '}
-          <code>RoutineExercises</code>, <code>Sessions</code>, <code>SessionExercises</code>,{' '}
-          <code>Sets</code>) directly to your own Google Sheet so external AI agents and spreadsheets
-          can inspect your progress anytime.
+          Creates and syncs a private 6-tab Google Sheet (<code>Exercises</code>,{' '}
+          <code>Routines</code>, <code>RoutineExercises</code>, <code>Sessions</code>,{' '}
+          <code>SessionExercises</code>, <code>Sets</code>) using Google&apos;s narrow{' '}
+          <code>drive.file</code> scope — this app can only see sheets it creates, never your other
+          Drive files.
         </p>
 
-        {showOauthHelp && (
-          <div className="alert-banner alert-banner--info stack-sm">
-            <strong>2-Minute Google Cloud OAuth Setup (Free, no billing):</strong>
-            <ol style={{ margin: '4px 0 0', paddingLeft: 18, lineHeight: 1.5 }}>
-              <li>
-                Open Google Cloud Console → create/select a project → enable{' '}
-                <strong>Google Sheets API</strong>.
-              </li>
-              <li>
-                Go to <strong>Google Auth Platform → Audience</strong> (Testing mode) and add your
-                Gmail under Test Users.
-              </li>
-              <li>
-                Create an <strong>OAuth 2.0 Web Client ID</strong> and add Authorized JavaScript
-                Origin: <span className="code-chip">{origin}</span>
-              </li>
-              <li>Paste the Client ID below and click Sign in with Google.</li>
-            </ol>
-          </div>
-        )}
-
-        <div className="field">
-          <label className="field-label" htmlFor="google-client-id-input">
-            Google OAuth Client ID
-          </label>
-          <input
-            id="google-client-id-input"
-            className="input mono"
-            type="text"
-            placeholder="xxxx.apps.googleusercontent.com"
-            value={clientIdInput}
-            onChange={(e) => {
-              setClientIdInput(e.target.value);
-              updateSyncConfig({ googleClientId: e.target.value.trim() });
-            }}
-          />
-        </div>
-
+        {/* Signed-out flow */}
         {!isGoogleConnected ? (
-          <button
-            id="connect-google-btn"
-            type="button"
-            className="btn btn--primary btn--full"
-            disabled={!clientIdInput.trim() || busyAction !== null}
-            onClick={() =>
-              runAction(
-                'connect',
-                () => connectGoogleAccount(clientIdInput),
-                'Connected to Google Sheets.'
-              )
-            }
-          >
-            <Cloud size={17} />
-            {busyAction === 'connect' ? 'Signing in…' : 'Sign in with Google'}
-          </button>
+          <div className="stack-md">
+            {!hasBakedClientId && (
+              <div className="alert-banner alert-banner--info stack-sm">
+                <strong>One-time setup (app owner):</strong> Create a free Google OAuth Web Client
+                ID so users can sign in with 1 tap:
+                <ol style={{ margin: '4px 0 0', paddingLeft: 18, lineHeight: 1.55 }}>
+                  <li>
+                    Enable{' '}
+                    <a
+                      href="https://console.cloud.google.com/apis/library/sheets.googleapis.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: 'var(--text-primary)', fontWeight: 700 }}
+                    >
+                      Google Sheets API
+                    </a>{' '}
+                    and{' '}
+                    <a
+                      href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: 'var(--text-primary)', fontWeight: 700 }}
+                    >
+                      Google Drive API
+                    </a>
+                    .
+                  </li>
+                  <li>
+                    In{' '}
+                    <a
+                      href="https://console.cloud.google.com/auth/clients"
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: 'var(--text-primary)', fontWeight: 700 }}
+                    >
+                      Google Auth Platform → Clients
+                    </a>
+                    , click <strong>Create client → Web application</strong> and add Authorized
+                    JavaScript origin:{' '}
+                    <span className="code-chip">{origin}</span>{' '}
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      style={{ minHeight: 24, padding: '0 6px', display: 'inline-flex' }}
+                      onClick={handleCopyOrigin}
+                    >
+                      {copiedOrigin ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedOrigin ? 'Copied' : 'Copy'}
+                    </button>
+                  </li>
+                  <li>
+                    Paste the Client ID below (or set repo variable{' '}
+                    <code>VITE_GOOGLE_CLIENT_ID</code> to hide this setup box for everyone).
+                  </li>
+                </ol>
+              </div>
+            )}
+
+            {(!hasBakedClientId || showAdvancedClientId) && (
+              <div className="field">
+                <label className="field-label" htmlFor="google-client-id-input">
+                  Google OAuth Web Client ID
+                </label>
+                <input
+                  id="google-client-id-input"
+                  className="input mono"
+                  type="text"
+                  placeholder="xxxx.apps.googleusercontent.com"
+                  value={clientIdInput}
+                  onChange={(e) => {
+                    setClientIdInput(e.target.value);
+                    updateSyncConfig({ googleClientId: e.target.value.trim() });
+                  }}
+                />
+              </div>
+            )}
+
+            <button
+              id="connect-google-btn"
+              type="button"
+              className="btn btn--primary btn--full"
+              disabled={!effectiveClientId || busyAction !== null}
+              onClick={() =>
+                runAction('connect', async () => {
+                  const res = await connectGoogleAccount(effectiveClientId);
+                  return res.autoLinkedTitle
+                    ? `Signed in and synced "${res.autoLinkedTitle}".`
+                    : 'Signed in with Google. Tap Create Workout Sheet to start syncing.';
+                })
+              }
+            >
+              <Cloud size={17} />
+              {busyAction === 'connect' ? 'Signing in…' : 'Sign in with Google'}
+            </button>
+
+            {hasBakedClientId && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                style={{ alignSelf: 'flex-start', paddingLeft: 0 }}
+                onClick={() => setShowAdvancedClientId((v) => !v)}
+              >
+                <Settings2 size={14} />
+                {showAdvancedClientId ? 'Hide custom Client ID' : 'Advanced: custom Client ID'}
+              </button>
+            )}
+          </div>
         ) : (
+          /* Signed-in flow */
           <div className="stack-md">
             <div className="row-between">
               <div className="row-wrap" style={{ gap: 6 }}>
@@ -260,19 +333,21 @@ export const SettingsSyncView: React.FC = () => {
               <button
                 type="button"
                 className="btn btn--ghost btn--sm"
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={disconnectGoogleAccount}
               >
                 <LogOut size={14} />
-                Disconnect
+                Sign out
               </button>
             </div>
 
             {syncConfig.spreadsheetId ? (
+              /* Linked Sheet Card */
               <div className="setup-card stack-sm">
                 <div className="row-between">
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
-                      {syncConfig.spreadsheetTitle || 'Linked Workout Sheet'}
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>
+                      {syncConfig.spreadsheetTitle || 'Workout Tracker'}
                     </div>
                     <div className="field-hint mono" style={{ marginTop: 2 }}>
                       {unsynced.lastSyncedAt
@@ -285,9 +360,9 @@ export const SettingsSyncView: React.FC = () => {
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn--secondary btn--sm"
-                    style={{ textDecoration: 'none' }}
+                    style={{ textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}
                   >
-                    Open
+                    Open Sheet
                     <ExternalLink size={14} />
                   </a>
                 </div>
@@ -308,86 +383,111 @@ export const SettingsSyncView: React.FC = () => {
                       checked={syncConfig.autoSync}
                       onChange={(e) => updateSyncConfig({ autoSync: e.target.checked })}
                     />
-                    Auto-sync after changes
+                    Auto-sync changes
                   </label>
-                  <button
-                    id="sync-now-btn"
-                    type="button"
-                    className="btn btn--primary btn--sm"
-                    disabled={busyAction !== null}
-                    onClick={() =>
-                      runAction('sync', () => syncNow(), 'Synced with Google Sheets.')
-                    }
-                  >
-                    <RefreshCw size={14} />
-                    {busyAction === 'sync' ? 'Syncing…' : 'Sync Now'}
-                  </button>
+
+                  <div className="row-wrap" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      title="Unlink this spreadsheet"
+                      onClick={unlinkSheet}
+                    >
+                      <Unlink size={14} />
+                      Switch
+                    </button>
+                    <button
+                      id="sync-now-btn"
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        runAction('sync', async () => {
+                          await syncNow();
+                          return 'Synced with Google Sheets.';
+                        })
+                      }
+                    >
+                      <RefreshCw size={14} />
+                      {busyAction === 'sync' ? 'Syncing…' : 'Sync Now'}
+                    </button>
+                  </div>
                 </div>
               </div>
-            ) : null}
+            ) : (
+              /* Signed in, no sheet linked yet: clean 1-tap Create */
+              <div className="stack-md">
+                <div className="field">
+                  <label className="field-label" htmlFor="new-sheet-title-input">
+                    Spreadsheet Name
+                  </label>
+                  <input
+                    id="new-sheet-title-input"
+                    className="input"
+                    type="text"
+                    value={newSheetTitle}
+                    onChange={(e) => setNewSheetTitle(e.target.value)}
+                    placeholder="Workout Tracker"
+                  />
+                </div>
 
-            <hr className="divider" />
-
-            <div className="stack-sm">
-              <p className="section-label" style={{ margin: 0 }}>
-                Create a Fresh 6-Tab Workout Sheet
-              </p>
-              <div className="row-between">
-                <input
-                  className="input"
-                  type="text"
-                  value={newSheetTitle}
-                  onChange={(e) => setNewSheetTitle(e.target.value)}
-                  placeholder="Spreadsheet title"
-                />
                 <button
                   id="create-sheet-btn"
                   type="button"
-                  className="btn btn--secondary"
+                  className="btn btn--primary btn--full"
                   disabled={busyAction !== null}
                   onClick={() =>
-                    runAction(
-                      'create',
-                      () => createAndLinkSheet(newSheetTitle.trim() || 'Workout Tracker'),
-                      'Created and synced your new 6-tab Google Sheet.'
-                    )
+                    runAction('create', async () => {
+                      await createAndLinkSheet(newSheetTitle.trim() || 'Workout Tracker');
+                      return 'Created and synced your 6-tab Workout Google Sheet.';
+                    })
                   }
                 >
-                  {busyAction === 'create' ? 'Creating…' : 'Create'}
+                  <Plus size={17} />
+                  {busyAction === 'create' ? 'Creating Sheet…' : 'Create Workout Sheet'}
                 </button>
-              </div>
-            </div>
 
-            <div className="stack-sm">
-              <p className="section-label" style={{ margin: 0 }}>
-                Or Link an Existing Google Sheet
-              </p>
-              <div className="row-between">
-                <input
-                  className="input"
-                  type="text"
-                  placeholder="Paste Google Sheet URL or ID"
-                  value={sheetUrlInput}
-                  onChange={(e) => setSheetUrlInput(e.target.value)}
-                />
-                <button
-                  id="link-sheet-btn"
-                  type="button"
-                  className="btn btn--secondary"
-                  disabled={!sheetUrlInput.trim() || busyAction !== null}
-                  onClick={() =>
-                    runAction(
-                      'link',
-                      () => linkExistingSheet(sheetUrlInput),
-                      'Linked and synced with your Google Sheet.'
-                    )
-                  }
-                >
-                  <Link2 size={15} />
-                  Link
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    style={{ paddingLeft: 0 }}
+                    onClick={() => setShowManualLink((v) => !v)}
+                  >
+                    <Link2 size={14} />
+                    {showManualLink
+                      ? 'Hide link by URL'
+                      : 'Or link a sheet previously created by Workout'}
+                  </button>
+
+                  {showManualLink && (
+                    <div className="row-between" style={{ marginTop: 8 }}>
+                      <input
+                        className="input"
+                        type="text"
+                        placeholder="Paste Google Sheet URL or ID"
+                        value={sheetUrlInput}
+                        onChange={(e) => setSheetUrlInput(e.target.value)}
+                      />
+                      <button
+                        id="link-sheet-btn"
+                        type="button"
+                        className="btn btn--secondary"
+                        disabled={!sheetUrlInput.trim() || busyAction !== null}
+                        onClick={() =>
+                          runAction('link', async () => {
+                            await linkExistingSheet(sheetUrlInput);
+                            return 'Linked and synced with your Google Sheet.';
+                          })
+                        }
+                      >
+                        Link
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </div>
