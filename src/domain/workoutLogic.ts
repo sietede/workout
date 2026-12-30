@@ -78,9 +78,7 @@ export function hasSetupInfo(exercise: Exercise): boolean {
   );
 }
 
-export interface LastSessionExerciseSummary {
-  sessionId: number;
-  workoutDate: string;
+export interface ExerciseSetsSummary {
   sets: SetLog[];
   maxWeight: number | null;
   repsAtMaxWeight: number;
@@ -90,6 +88,65 @@ export interface LastSessionExerciseSummary {
   moreCount: number;
   injuryCount: number;
   hadInjury: boolean;
+}
+
+export interface LastSessionExerciseSummary extends ExerciseSetsSummary {
+  sessionId: number;
+  workoutDate: string;
+}
+
+/**
+ * Summarizes a list of logged sets for a single exercise within one session:
+ * max weight, reps at max weight, max reps, effort hint (Easy / Failure), and injury flag.
+ */
+export function summarizeExerciseSets(sets: SetLog[]): ExerciseSetsSummary | null {
+  if (sets.length === 0) return null;
+
+  const orderedSets = [...sets].sort(
+    (a, b) => a.set_number - b.set_number || a.set_id - b.set_id
+  );
+
+  let maxWeight: number | null = null;
+  let repsAtMaxWeight = orderedSets[0]?.reps ?? 10;
+  let maxReps = 0;
+
+  for (const s of orderedSets) {
+    if (s.reps > maxReps) maxReps = s.reps;
+    if (s.weight_entered !== null) {
+      if (maxWeight === null || s.weight_entered > maxWeight) {
+        maxWeight = s.weight_entered;
+        repsAtMaxWeight = s.reps;
+      } else if (s.weight_entered === maxWeight && s.reps > repsAtMaxWeight) {
+        repsAtMaxWeight = s.reps;
+      }
+    }
+  }
+
+  const failureCount = orderedSets.filter((s) => s.to_failure).length;
+  const moreCount = orderedSets.filter((s) => s.could_do_more).length;
+  const injuryCount = orderedSets.filter((s) => s.injury).length;
+
+  let effortHint: EffortFlag = null;
+  if (failureCount > 0 && moreCount === 0) {
+    effortHint = 'failure';
+  } else if (moreCount > 0 && failureCount === 0) {
+    effortHint = 'more';
+  } else if (failureCount > 0 && moreCount > 0) {
+    const lastFlagged = [...orderedSets].reverse().find((s) => s.to_failure || s.could_do_more);
+    effortHint = lastFlagged?.to_failure ? 'failure' : 'more';
+  }
+
+  return {
+    sets: orderedSets,
+    maxWeight,
+    repsAtMaxWeight,
+    maxReps,
+    effortHint,
+    failureCount,
+    moreCount,
+    injuryCount,
+    hadInjury: injuryCount > 0,
+  };
 }
 
 /**
@@ -142,58 +199,16 @@ export function getLastRoutineExerciseSummary(
 
   if (latestSessionId === null) return null;
 
-  const latestSets = [...(setsBySession.get(latestSessionId) ?? [])].sort(
-    (a, b) => a.set_number - b.set_number || a.set_id - b.set_id
-  );
-
-  let maxWeight: number | null = null;
-  let repsAtMaxWeight = latestSets[0]?.reps ?? 10;
-  let maxReps = 0;
-
-  for (const s of latestSets) {
-    if (s.reps > maxReps) maxReps = s.reps;
-    if (s.weight_entered !== null) {
-      if (maxWeight === null || s.weight_entered > maxWeight) {
-        maxWeight = s.weight_entered;
-        repsAtMaxWeight = s.reps;
-      } else if (s.weight_entered === maxWeight && s.reps > repsAtMaxWeight) {
-        repsAtMaxWeight = s.reps;
-      }
-    }
-  }
-
-  const failureCount = latestSets.filter((s) => s.to_failure).length;
-  const moreCount = latestSets.filter((s) => s.could_do_more).length;
-  const injuryCount = latestSets.filter((s) => s.injury).length;
-
-  // Effort hint for next session:
-  // If any set hit failure (especially final sets), flag failure unless later sets felt light;
-  // check the last flagged set first, otherwise prefer failure if mixed.
-  let effortHint: EffortFlag = null;
-  if (failureCount > 0 && moreCount === 0) {
-    effortHint = 'failure';
-  } else if (moreCount > 0 && failureCount === 0) {
-    effortHint = 'more';
-  } else if (failureCount > 0 && moreCount > 0) {
-    const lastFlagged = [...latestSets].reverse().find((s) => s.to_failure || s.could_do_more);
-    effortHint = lastFlagged?.to_failure ? 'failure' : 'more';
-  }
+  const summary = summarizeExerciseSets(setsBySession.get(latestSessionId) ?? []);
+  if (!summary) return null;
 
   const workoutDate =
-    sessionMap.get(latestSessionId)?.workout_date ?? latestSets[0]?.workout_date ?? '';
+    sessionMap.get(latestSessionId)?.workout_date ?? summary.sets[0]?.workout_date ?? '';
 
   return {
     sessionId: latestSessionId,
     workoutDate,
-    sets: latestSets,
-    maxWeight,
-    repsAtMaxWeight,
-    maxReps,
-    effortHint,
-    failureCount,
-    moreCount,
-    injuryCount,
-    hadInjury: injuryCount > 0,
+    ...summary,
   };
 }
 
@@ -312,8 +327,7 @@ export interface SessionExerciseItem {
   completedSets: number;
   status: 'active' | 'completed' | 'skipped';
   note: string;
-  lastSummary: LastSessionExerciseSummary | null;
-  lastSkip: LastSessionSkipInfo | null;
+  todaySummary: ExerciseSetsSummary | null;
 }
 
 /**

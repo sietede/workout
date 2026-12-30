@@ -12,15 +12,14 @@ import {
 } from 'lucide-react';
 import {
   formatShortDate,
-  getLastRoutineExerciseSkip,
-  getLastRoutineExerciseSummary,
   getLocalDateIso,
   getUpNextExerciseId,
+  summarizeExerciseSets,
   type SessionExerciseItem,
 } from '../domain/workoutLogic';
 import { useModalBackButton } from '../hooks/useAppNavigation';
 import { useWorkoutStore } from '../hooks/useWorkoutStore';
-import { type Exercise, WEIGHT_MODE_LABELS } from '../types/models';
+import { type Exercise, type SetLog, WEIGHT_MODE_LABELS } from '../types/models';
 
 interface TodayViewProps {
   selectedDate: string;
@@ -119,10 +118,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
         .map((se) => [se.exercise_id, se])
     );
 
-    const setsByEx = new Map<number, number>();
+    const setsByEx = new Map<number, SetLog[]>();
     for (const set of db.sets) {
       if (set.session_id === currentSession.session_id) {
-        setsByEx.set(set.exercise_id, (setsByEx.get(set.exercise_id) ?? 0) + 1);
+        const list = setsByEx.get(set.exercise_id) ?? [];
+        list.push(set);
+        setsByEx.set(set.exercise_id, list);
       }
     }
 
@@ -134,7 +135,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
       if (!exercise) continue;
       seen.add(exercise.exercise_id);
       const se = sessionExMap.get(exercise.exercise_id);
-      const completedSets = setsByEx.get(exercise.exercise_id) ?? 0;
+      const exerciseSets = setsByEx.get(exercise.exercise_id) ?? [];
+      const completedSets = exerciseSets.length;
       const status =
         se?.status === 'skipped'
           ? 'skipped'
@@ -150,20 +152,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
         completedSets,
         status,
         note: se?.note ?? '',
-        lastSummary: getLastRoutineExerciseSummary(
-          exercise.exercise_id,
-          currentSession.routine_id,
-          currentSession.session_id,
-          db.sessions,
-          db.sets
-        ),
-        lastSkip: getLastRoutineExerciseSkip(
-          exercise.exercise_id,
-          currentSession.routine_id,
-          currentSession.session_id,
-          db.sessions,
-          db.sessionExercises
-        ),
+        todaySummary: summarizeExerciseSets(exerciseSets),
       });
     }
 
@@ -174,7 +163,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
       const exercise = exMap.get(se.exercise_id);
       if (!exercise) continue;
       seen.add(exercise.exercise_id);
-      const completedSets = setsByEx.get(exercise.exercise_id) ?? 0;
+      const exerciseSets = setsByEx.get(exercise.exercise_id) ?? [];
+      const completedSets = exerciseSets.length;
       items.push({
         exercise,
         source: 'adhoc',
@@ -183,25 +173,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
         completedSets,
         status: se.status === 'skipped' ? 'skipped' : completedSets >= 3 ? 'completed' : 'active',
         note: se.note,
-        lastSummary: getLastRoutineExerciseSummary(
-          exercise.exercise_id,
-          currentSession.routine_id,
-          currentSession.session_id,
-          db.sessions,
-          db.sets
-        ),
-        lastSkip: getLastRoutineExerciseSkip(
-          exercise.exercise_id,
-          currentSession.routine_id,
-          currentSession.session_id,
-          db.sessions,
-          db.sessionExercises
-        ),
+        todaySummary: summarizeExerciseSets(exerciseSets),
       });
     }
 
     return items;
-  }, [currentSession, db.routineExercises, db.sessionExercises, db.sessions, db.sets, exMap]);
+  }, [currentSession, db.routineExercises, db.sessionExercises, db.sets, exMap]);
 
   const upNextId = useMemo(() => getUpNextExerciseId(checklistItems), [checklistItems]);
 
@@ -462,58 +439,49 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 : ` · ${item.note}`
                               : ''}
                           </span>
-                        ) : (
+                        ) : item.todaySummary ? (
                           <>
-                            {item.lastSkip && (
-                              <span
-                                className="badge badge--injury"
-                                title="Skipped in the last session of this routine"
-                              >
-                                Skipped {formatShortDate(item.lastSkip.workoutDate)}
-                                {item.lastSkip.note
-                                  ? item.lastSkip.note.toLowerCase().includes('injury')
-                                    ? ` · 🩹 ${item.lastSkip.note}`
-                                    : ` · ${item.lastSkip.note}`
-                                  : ''}
-                              </span>
-                            )}
-                            {item.lastSummary ? (
-                              <span className="mono">
-                                Last:{' '}
-                                {isBodyweight
-                                  ? `${item.lastSummary.maxReps} reps`
-                                  : `${item.lastSummary.maxWeight ?? 0} ${item.exercise.unit} × ${
-                                      item.lastSummary.repsAtMaxWeight
-                                    }`}
-                              </span>
-                            ) : !item.lastSkip ? (
-                              <span>First time in this routine</span>
-                            ) : null}
+                            <span className="mono">
+                              {isBodyweight
+                                ? `${item.todaySummary.maxReps} reps`
+                                : `${item.todaySummary.maxWeight ?? 0} ${item.exercise.unit} × ${
+                                    item.todaySummary.repsAtMaxWeight
+                                  }`}
+                            </span>
 
-                            {item.lastSummary?.effortHint === 'more' && (
+                            {item.todaySummary.effortHint === 'more' && (
                               <span
                                 className="badge badge--more"
-                                title="Last time: felt easy (could do more)"
+                                title="Felt easy (could do more)"
                               >
                                 ↑ Easy
                               </span>
                             )}
-                            {item.lastSummary?.effortHint === 'failure' && (
+                            {item.todaySummary.effortHint === 'failure' && (
                               <span
                                 className="badge badge--failure"
-                                title="Last time: done to failure"
+                                title="Done to failure"
                               >
                                 🥵 Failure
                               </span>
                             )}
-                            {item.lastSummary?.hadInjury && (
+                            {item.todaySummary.hadInjury && (
                               <span
                                 className="badge badge--injury"
-                                title="Last time: lighter weight lifted due to injury"
+                                title="Lighter weight lifted due to injury"
                               >
                                 🩹 Injury
                               </span>
                             )}
+                            {item.exercise.weight_mode === 'half_bar' && (
+                              <span className="text-muted">
+                                · {WEIGHT_MODE_LABELS.half_bar.badge}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <span>Not logged yet</span>
                             {item.exercise.weight_mode === 'half_bar' && (
                               <span className="text-muted">
                                 · {WEIGHT_MODE_LABELS.half_bar.badge}

@@ -246,8 +246,7 @@ describe('workoutLogic', () => {
         completedSets: 4,
         status: 'completed',
         note: '',
-        lastSummary: null,
-        lastSkip: null,
+        todaySummary: null,
       },
       {
         exercise: makeExercise({ exercise_id: 2, name: 'Low Row' }),
@@ -257,8 +256,7 @@ describe('workoutLogic', () => {
         completedSets: 0,
         status: 'skipped',
         note: 'Machine occupied',
-        lastSummary: null,
-        lastSkip: null,
+        todaySummary: null,
       },
       {
         exercise: makeExercise({ exercise_id: 3, name: 'Lat Pulldown' }),
@@ -268,8 +266,7 @@ describe('workoutLogic', () => {
         completedSets: 2,
         status: 'active',
         note: '',
-        lastSummary: null,
-        lastSkip: null,
+        todaySummary: null,
       },
       {
         exercise: makeExercise({ exercise_id: 4, name: 'Bicep Curl' }),
@@ -279,8 +276,7 @@ describe('workoutLogic', () => {
         completedSets: 4,
         status: 'completed',
         note: '',
-        lastSummary: null,
-        lastSkip: null,
+        todaySummary: null,
       },
     ];
     expect(getUpNextExerciseId(items)).toBe(3);

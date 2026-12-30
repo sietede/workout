@@ -1,4 +1,4 @@
-const CACHE_NAME = 'workout-pwa-v11';
+const CACHE_NAME = 'workout-pwa-v12';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
