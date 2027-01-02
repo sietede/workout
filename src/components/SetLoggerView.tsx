@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import {
@@ -30,6 +31,7 @@ interface SetLoggerViewProps {
   exerciseId: number;
   setupExpanded: boolean;
   onSetSetupExpanded: (expanded: boolean) => void;
+  onOpenAnalytics: () => void;
   onBack: () => void;
 }
 
@@ -46,6 +48,7 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
   exerciseId,
   setupExpanded,
   onSetSetupExpanded,
+  onOpenAnalytics,
   onBack,
 }) => {
   const { db, logSet, updateSet, deleteSet, setSessionExerciseSkip } = useWorkoutStore();
@@ -308,14 +311,13 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
 
       {/* Unobtrusive Tappable Last-Session Glance Strip */}
       {lastSummary && (
-        <button
-          id="last-session-strip"
-          type="button"
-          className="last-session-strip"
-          aria-expanded={lastSessionExpanded}
-          onClick={() => setLastSessionExpanded((v) => !v)}
-        >
-          <div className="row-between">
+        <div id="last-session-strip" className="last-session-strip">
+          <button
+            type="button"
+            className="last-session-trigger"
+            aria-expanded={lastSessionExpanded}
+            onClick={() => setLastSessionExpanded((v) => !v)}
+          >
             <div className="row-wrap" style={{ gap: 6 }}>
               <span>Last ({formatShortDate(lastSummary.workoutDate)}):</span>
               <strong className="mono" style={{ color: 'var(--text-primary)' }}>
@@ -335,22 +337,33 @@ export const SetLoggerView: React.FC<SetLoggerViewProps> = ({
               {lastSummary.hadInjury && <span className="badge badge--injury">🩹 Injury</span>}
             </div>
             {lastSessionExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </div>
+          </button>
 
           {lastSessionExpanded && (
             <div className="last-session-expanded">
-              {lastSummary.sets.map((s) => (
-                <span key={s.set_id} className="last-set-chip">
-                  #{s.set_number}{' '}
-                  {isBodyweight ? `${s.reps} reps` : `${s.weight_entered ?? 0}×${s.reps}`}
-                  {s.could_do_more && <span style={{ color: 'var(--accent-green)' }}>↑</span>}
-                  {s.to_failure && <span>🥵</span>}
-                  {s.injury && <span>🩹</span>}
-                </span>
-              ))}
+              <div className="row-wrap" style={{ gap: 6, width: '100%' }}>
+                {lastSummary.sets.map((s) => (
+                  <span key={s.set_id} className="last-set-chip">
+                    #{s.set_number}{' '}
+                    {isBodyweight ? `${s.reps} reps` : `${s.weight_entered ?? 0}×${s.reps}`}
+                    {s.could_do_more && <span style={{ color: 'var(--accent-green)' }}>↑</span>}
+                    {s.to_failure && <span>🥵</span>}
+                    {s.injury && <span>🩹</span>}
+                  </span>
+                ))}
+              </div>
+              <button
+                id="logger-view-history-btn"
+                type="button"
+                className="analytics-inline-link"
+                onClick={onOpenAnalytics}
+              >
+                <TrendingUp size={13} />
+                View full progress history →
+              </button>
             </div>
           )}
-        </button>
+        </div>
       )}
 
       {/* Main Front-and-Center Set Inputs Card */}

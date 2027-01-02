@@ -4,12 +4,14 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  ChevronRight,
   Copy,
   GripVertical,
   ListChecks,
   Pencil,
   Plus,
   Trash2,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { useModalBackButton } from '../hooks/useAppNavigation';
@@ -322,7 +324,15 @@ const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
   );
 };
 
-export const RoutinesView: React.FC = () => {
+interface RoutinesViewProps {
+  onOpenRoutineAnalytics: (routineId: number) => void;
+  onOpenExerciseAnalytics: (exerciseId: number, routineId: number) => void;
+}
+
+export const RoutinesView: React.FC<RoutinesViewProps> = ({
+  onOpenRoutineAnalytics,
+  onOpenExerciseAnalytics,
+}) => {
   const { db, addRoutine, updateRoutine, duplicateRoutine, toggleArchiveRoutine } =
     useWorkoutStore();
   const [showArchived, setShowArchived] = useState(false);
@@ -355,7 +365,7 @@ export const RoutinesView: React.FC = () => {
       <div className="page-header">
         <div>
           <h1 className="page-title">Routines</h1>
-          <p className="page-subtitle">Ordered templates for your workout days</p>
+          <p className="page-subtitle">Tap any routine chart or exercise to view routine-only progress</p>
         </div>
         <div className="row-wrap" style={{ gap: 6 }}>
           {archivedCount > 0 && (
@@ -413,12 +423,27 @@ export const RoutinesView: React.FC = () => {
                 style={{ opacity: rt.archived ? 0.6 : 1 }}
               >
                 <div className="row-between">
-                  <div className="row-wrap" style={{ gap: 8 }}>
-                    <h2 style={{ margin: 0, fontSize: '1.06rem', fontWeight: 800 }}>{rt.name}</h2>
-                    <span className="badge badge--neutral">{items.length} exercises</span>
-                    {rt.archived && <span className="badge badge--skipped">Archived</span>}
-                  </div>
-                  <div className="row-wrap" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className="card-drill-btn"
+                    onClick={() => onOpenRoutineAnalytics(rt.routine_id)}
+                  >
+                    <div className="row-wrap" style={{ gap: 8 }}>
+                      <h2 style={{ margin: 0, fontSize: '1.06rem', fontWeight: 800 }}>{rt.name}</h2>
+                      <span className="badge badge--neutral">{items.length} exercises</span>
+                      {rt.archived && <span className="badge badge--skipped">Archived</span>}
+                    </div>
+                  </button>
+                  <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn--icon"
+                      aria-label={`View analytics for ${rt.name}`}
+                      title={`View ${rt.name} progress`}
+                      onClick={() => onOpenRoutineAnalytics(rt.routine_id)}
+                    >
+                      <TrendingUp size={15} color="var(--accent-amber)" />
+                    </button>
                     <button
                       type="button"
                       className="btn--icon"
@@ -450,25 +475,31 @@ export const RoutinesView: React.FC = () => {
                 </div>
 
                 {items.length > 0 && (
-                  <ol
-                    style={{
-                      margin: '10px 0 0',
-                      paddingLeft: 20,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                      color: 'var(--text-secondary)',
-                      fontSize: '0.86rem',
-                    }}
-                  >
-                    {items.map((it) => {
+                  <ol className="routine-ex-list">
+                    {items.map((it, idx) => {
                       const ex = exMap.get(it.exercise_id);
+                      const exName = ex?.name ?? `Exercise #${it.exercise_id}`;
                       return (
                         <li key={it.exercise_id}>
-                          <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                            {ex?.name ?? `Exercise #${it.exercise_id}`}
-                          </span>{' '}
-                          <span className="mono text-muted">({it.target_sets} sets)</span>
+                          <button
+                            type="button"
+                            className="routine-ex-link"
+                            aria-label={`View ${exName} progress in ${rt.name}`}
+                            onClick={() => onOpenExerciseAnalytics(it.exercise_id, rt.routine_id)}
+                          >
+                            <span className="routine-ex-link-main">
+                              <span className="mono text-muted" style={{ fontSize: '0.76rem', minWidth: 16 }}>
+                                {idx + 1}.
+                              </span>
+                              <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                                {exName}
+                              </span>
+                              <span className="mono text-muted" style={{ fontSize: '0.78rem' }}>
+                                ({it.target_sets} sets)
+                              </span>
+                            </span>
+                            <ChevronRight size={14} color="var(--text-muted)" />
+                          </button>
                         </li>
                       );
                     })}

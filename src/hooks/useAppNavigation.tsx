@@ -32,6 +32,11 @@ interface AppNavigationValue {
     exerciseId: number,
     options?: { replaceActiveModal?: boolean }
   ) => void;
+  openExerciseAnalytics: (
+    exerciseId: number,
+    options?: { routineId?: number | null; fromSessionId?: number | null }
+  ) => void;
+  openRoutineAnalytics: (routineId: number) => void;
   goBackOneLevel: () => void;
   registerModal: (onClose: () => void) => number;
   unregisterModal: (id: number) => void;
@@ -43,10 +48,23 @@ function isWorkoutState(val: unknown): val is HistoryEntryState {
   return Boolean(val && typeof val === 'object' && '__workoutNav' in val);
 }
 
+function normalizeRoute(raw: Partial<AppRoute>): AppRoute {
+  return {
+    tab: raw.tab ?? 'today',
+    sessionId: raw.sessionId ?? null,
+    exerciseId: raw.exerciseId ?? null,
+    routineId: raw.routineId ?? null,
+    analytics: raw.analytics ?? false,
+    pickingRoutine: raw.pickingRoutine ?? false,
+  };
+}
+
 export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [route, setRoute] = useState<AppRoute>(() => {
     if (typeof window === 'undefined') return { ...ROOT_ROUTE };
-    if (isWorkoutState(window.history.state)) return window.history.state.route;
+    if (isWorkoutState(window.history.state)) {
+      return normalizeRoute(window.history.state.route);
+    }
     return parseHashToRoute(window.location.hash);
   });
 
@@ -126,9 +144,10 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
 
       if (incoming) {
+        const normalized = normalizeRoute(incoming.route);
         depthRef.current = incoming.depth;
-        routeRef.current = incoming.route;
-        setRoute(incoming.route);
+        routeRef.current = normalized;
+        setRoute(normalized);
       } else {
         const parsed = parseHashToRoute(window.location.hash);
         depthRef.current = 0;
@@ -182,15 +201,17 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
       if (tab === 'today') {
         if (current.tab === 'today') {
-          // If inside exercise logger or picker on today tab, step back to today's checklist
-          if (current.exerciseId !== null || current.pickingRoutine) {
+          // If inside exercise logger, analytics, or picker on today tab, step back to today's checklist
+          if (current.exerciseId !== null || current.pickingRoutine || current.analytics) {
             if (depthRef.current > 0) {
-              window.history.back();
+              window.history.go(-depthRef.current);
             } else {
               replaceRoute({
                 tab: 'today',
                 sessionId: current.sessionId,
                 exerciseId: null,
+                routineId: null,
+                analytics: false,
                 pickingRoutine: false,
               });
             }
@@ -210,6 +231,8 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         tab,
         sessionId: null,
         exerciseId: null,
+        routineId: null,
+        analytics: false,
         pickingRoutine: false,
       };
 
@@ -217,7 +240,7 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         // Stepping from Workout into a secondary tab pushes so Back returns straight to Workout
         pushRoute(target);
       } else {
-        // Switching between sibling secondary tabs replaces so Back still goes up to Workout
+        // Switching between sibling secondary tabs (or resetting an analytics drill-down on the same tab)
         replaceRoute(target);
       }
     },
@@ -230,14 +253,11 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         tab: 'today',
         sessionId,
         exerciseId: null,
+        routineId: null,
+        analytics: false,
         pickingRoutine: false,
       };
-      if (routeRef.current.pickingRoutine && depthRef.current > 0) {
-        // Collapse the Switch picker entry into the chosen session cleanly
-        replaceRoute(next);
-      } else {
-        replaceRoute(next);
-      }
+      replaceRoute(next);
     },
     [replaceRoute]
   );
@@ -248,6 +268,8 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         tab: 'today',
         sessionId: currentSessionId,
         exerciseId: null,
+        routineId: null,
+        analytics: false,
         pickingRoutine: true,
       });
     },
@@ -263,6 +285,8 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           tab: 'today',
           sessionId: routeRef.current.sessionId,
           exerciseId: null,
+          routineId: null,
+          analytics: false,
           pickingRoutine: false,
         });
       }
@@ -275,6 +299,8 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         tab: 'today',
         sessionId,
         exerciseId,
+        routineId: null,
+        analytics: false,
         pickingRoutine: false,
       };
 
@@ -296,6 +322,61 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
 
       pushRoute(next);
+    },
+    [pushRoute]
+  );
+
+  const openExerciseAnalytics = useCallback(
+    (
+      exerciseId: number,
+      options?: { routineId?: number | null; fromSessionId?: number | null }
+    ) => {
+      if (options?.fromSessionId !== undefined && options.fromSessionId !== null) {
+        pushRoute({
+          tab: 'today',
+          sessionId: options.fromSessionId,
+          exerciseId,
+          routineId: null,
+          analytics: true,
+          pickingRoutine: false,
+        });
+        return;
+      }
+
+      if (options?.routineId !== undefined && options.routineId !== null) {
+        pushRoute({
+          tab: 'routines',
+          sessionId: null,
+          routineId: options.routineId,
+          exerciseId,
+          analytics: true,
+          pickingRoutine: false,
+        });
+        return;
+      }
+
+      pushRoute({
+        tab: 'exercises',
+        sessionId: null,
+        routineId: null,
+        exerciseId,
+        analytics: true,
+        pickingRoutine: false,
+      });
+    },
+    [pushRoute]
+  );
+
+  const openRoutineAnalytics = useCallback(
+    (routineId: number) => {
+      pushRoute({
+        tab: 'routines',
+        sessionId: null,
+        routineId,
+        exerciseId: null,
+        analytics: true,
+        pickingRoutine: false,
+      });
     },
     [pushRoute]
   );
@@ -344,6 +425,8 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         openRoutinePicker,
         closeRoutinePicker,
         openExercise,
+        openExerciseAnalytics,
+        openRoutineAnalytics,
         goBackOneLevel,
         registerModal,
         unregisterModal,

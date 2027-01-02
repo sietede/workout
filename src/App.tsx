@@ -9,7 +9,9 @@ import {
   Settings2,
 } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
+import { ExerciseAnalyticsView } from './components/ExerciseAnalyticsView';
 import { ExercisesView } from './components/ExercisesView';
+import { RoutineAnalyticsView } from './components/RoutineAnalyticsView';
 import { RoutinesView } from './components/RoutinesView';
 import { SetLoggerView } from './components/SetLoggerView';
 import { SettingsSyncView } from './components/SettingsSyncView';
@@ -29,6 +31,8 @@ const AppContent: React.FC = () => {
     openRoutinePicker,
     closeRoutinePicker,
     openExercise,
+    openExerciseAnalytics,
+    openRoutineAnalytics,
     goBackOneLevel,
   } = useAppNavigation();
 
@@ -38,11 +42,72 @@ const AppContent: React.FC = () => {
 
   const loggingTarget = useMemo(
     () =>
-      route.tab === 'today' && route.sessionId !== null && route.exerciseId !== null
+      route.tab === 'today' &&
+      !route.analytics &&
+      route.sessionId !== null &&
+      route.exerciseId !== null
         ? { sessionId: route.sessionId, exerciseId: route.exerciseId }
         : null,
-    [route.exerciseId, route.sessionId, route.tab]
+    [route.analytics, route.exerciseId, route.sessionId, route.tab]
   );
+
+  const analyticsTarget = useMemo(() => {
+    if (!route.analytics) return null;
+    if (route.tab === 'today' && route.sessionId !== null && route.exerciseId !== null) {
+      const session = db.sessions.find((s) => s.session_id === route.sessionId);
+      return {
+        kind: 'exercise' as const,
+        exerciseId: route.exerciseId,
+        initialRoutineId: session?.routine_id ?? null,
+        fromLogger: true,
+      };
+    }
+    if (route.tab === 'routines' && route.routineId !== null && route.exerciseId !== null) {
+      return {
+        kind: 'exercise' as const,
+        exerciseId: route.exerciseId,
+        initialRoutineId: route.routineId,
+        fromLogger: false,
+      };
+    }
+    if (route.tab === 'routines' && route.routineId !== null) {
+      return {
+        kind: 'routine' as const,
+        routineId: route.routineId,
+        fromLogger: false,
+      };
+    }
+    if (route.tab === 'exercises' && route.exerciseId !== null) {
+      return {
+        kind: 'exercise' as const,
+        exerciseId: route.exerciseId,
+        initialRoutineId: null,
+        fromLogger: false,
+      };
+    }
+    return null;
+  }, [db.sessions, route.analytics, route.exerciseId, route.routineId, route.sessionId, route.tab]);
+
+  const analyticsHeaderMeta = useMemo(() => {
+    if (!analyticsTarget) return null;
+    if (analyticsTarget.kind === 'routine') {
+      const routine = db.routines.find((r) => r.routine_id === analyticsTarget.routineId);
+      return {
+        title: routine?.name ?? 'Routine Analytics',
+        subtitle: 'Routine Analytics · Routine-only progress',
+      };
+    }
+    const exercise = db.exercises.find((e) => e.exercise_id === analyticsTarget.exerciseId);
+    const parts = ['Progress'];
+    if (exercise?.machine_id) parts.push(`#${exercise.machine_id}`);
+    if (exercise && exercise.weight_mode !== 'total') {
+      parts.push(WEIGHT_MODE_LABELS[exercise.weight_mode].badge);
+    }
+    return {
+      title: exercise?.name ?? 'Exercise Analytics',
+      subtitle: parts.join(' · '),
+    };
+  }, [analyticsTarget, db.exercises, db.routines]);
 
   const loggerKey = loggingTarget
     ? `${loggingTarget.sessionId}-${loggingTarget.exerciseId}`
@@ -79,13 +144,22 @@ const AppContent: React.FC = () => {
   };
 
   const showTopBackButton =
-    loggingTarget !== null || route.pickingRoutine || route.tab !== 'today';
+    loggingTarget !== null ||
+    analyticsTarget !== null ||
+    route.pickingRoutine ||
+    route.tab !== 'today';
 
   const topBackLabel = loggingTarget
     ? `Back to ${activeLoggerMeta?.routine?.name ?? 'routine'}`
-    : route.pickingRoutine
-      ? 'Back to session'
-      : 'Back to Workout';
+    : analyticsTarget
+      ? analyticsTarget.fromLogger
+        ? 'Back to set logger'
+        : route.tab === 'routines'
+          ? 'Back to Routines'
+          : 'Back to Exercises'
+      : route.pickingRoutine
+        ? 'Back to session'
+        : 'Back to Workout';
 
   const handleQuickReconnect = async () => {
     if (reconnecting) return;
@@ -203,6 +277,8 @@ const AppContent: React.FC = () => {
     );
   }
 
+  const hideBottomNav = loggingTarget !== null || Boolean(analyticsTarget?.fromLogger);
+
   return (
     <div className="app-shell">
       <header className="top-bar">
@@ -230,6 +306,11 @@ const AppContent: React.FC = () => {
                 {activeLoggerMeta.exercise.weight_mode !== 'total' &&
                   ` · ${WEIGHT_MODE_LABELS[activeLoggerMeta.exercise.weight_mode].badge}`}
               </div>
+            </div>
+          ) : analyticsHeaderMeta ? (
+            <div style={{ minWidth: 0 }}>
+              <div className="brand-title">{analyticsHeaderMeta.title}</div>
+              <div className="topbar-subtitle">{analyticsHeaderMeta.subtitle}</div>
             </div>
           ) : (
             <span className="brand-title">Workout</span>
@@ -265,6 +346,27 @@ const AppContent: React.FC = () => {
             exerciseId={loggingTarget.exerciseId}
             setupExpanded={isSetupExpanded}
             onSetSetupExpanded={setSetupExpanded}
+            onOpenAnalytics={() =>
+              openExerciseAnalytics(loggingTarget.exerciseId, {
+                fromSessionId: loggingTarget.sessionId,
+              })
+            }
+            onBack={goBackOneLevel}
+          />
+        ) : analyticsTarget?.kind === 'exercise' ? (
+          <ExerciseAnalyticsView
+            key={`ex-analytics-${analyticsTarget.exerciseId}-${analyticsTarget.initialRoutineId ?? 'all'}`}
+            exerciseId={analyticsTarget.exerciseId}
+            initialRoutineId={analyticsTarget.initialRoutineId}
+            onBack={goBackOneLevel}
+          />
+        ) : analyticsTarget?.kind === 'routine' ? (
+          <RoutineAnalyticsView
+            key={`rt-analytics-${analyticsTarget.routineId}`}
+            routineId={analyticsTarget.routineId}
+            onSelectExercise={(exerciseId) =>
+              openExerciseAnalytics(exerciseId, { routineId: analyticsTarget.routineId })
+            }
             onBack={goBackOneLevel}
           />
         ) : route.tab === 'today' ? (
@@ -282,15 +384,22 @@ const AppContent: React.FC = () => {
             onGoToRoutines={() => goToTab('routines')}
           />
         ) : route.tab === 'routines' ? (
-          <RoutinesView />
+          <RoutinesView
+            onOpenRoutineAnalytics={openRoutineAnalytics}
+            onOpenExerciseAnalytics={(exerciseId, routineId) =>
+              openExerciseAnalytics(exerciseId, { routineId })
+            }
+          />
         ) : route.tab === 'exercises' ? (
-          <ExercisesView />
+          <ExercisesView
+            onOpenExerciseAnalytics={(exerciseId) => openExerciseAnalytics(exerciseId)}
+          />
         ) : (
           <SettingsSyncView />
         )}
       </main>
 
-      {!loggingTarget && (
+      {!hideBottomNav && (
         <BottomNav
           activeTab={route.tab}
           onChange={(tab) => goToTab(tab)}

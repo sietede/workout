@@ -1,16 +1,34 @@
 import React, { useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, Dumbbell, Pencil, Plus, Search } from 'lucide-react';
+import { Archive, ArchiveRestore, Dumbbell, Pencil, Plus, Search, TrendingUp } from 'lucide-react';
 import { getExerciseConfiguredSettings } from '../domain/workoutLogic';
 import { useWorkoutStore } from '../hooks/useWorkoutStore';
 import { type Exercise, WEIGHT_MODE_LABELS } from '../types/models';
 import { ExerciseModal } from './ExerciseModal';
 
-export const ExercisesView: React.FC = () => {
+interface ExercisesViewProps {
+  onOpenExerciseAnalytics: (exerciseId: number) => void;
+}
+
+export const ExercisesView: React.FC<ExercisesViewProps> = ({ onOpenExerciseAnalytics }) => {
   const { db, addExercise, updateExercise, toggleArchiveExercise } = useWorkoutStore();
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Exercise | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+
+  const sessionCountByExercise = useMemo(() => {
+    const map = new Map<number, Set<number>>();
+    for (const s of db.sets) {
+      const bucket = map.get(s.exercise_id) ?? new Set<number>();
+      bucket.add(s.session_id);
+      map.set(s.exercise_id, bucket);
+    }
+    const counts = new Map<number, number>();
+    for (const [exId, set] of map.entries()) {
+      counts.set(exId, set.size);
+    }
+    return counts;
+  }, [db.sets]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -37,7 +55,7 @@ export const ExercisesView: React.FC = () => {
           <p className="page-subtitle">
             {(() => {
               const count = db.exercises.filter((e) => !e.archived).length;
-              return `${count} active ${count === 1 ? 'exercise' : 'exercises'} & machine settings`;
+              return `${count} active ${count === 1 ? 'exercise' : 'exercises'} · Tap any to view progress`;
             })()}
           </p>
         </div>
@@ -116,6 +134,7 @@ export const ExercisesView: React.FC = () => {
         <div className="stack-sm">
           {filtered.map((ex) => {
             const configured = getExerciseConfiguredSettings(ex);
+            const loggedSessions = sessionCountByExercise.get(ex.exercise_id) ?? 0;
             return (
               <article
                 key={ex.exercise_id}
@@ -123,13 +142,22 @@ export const ExercisesView: React.FC = () => {
                 style={{ opacity: ex.archived ? 0.6 : 1 }}
               >
                 <div className="row-between" style={{ alignItems: 'flex-start' }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
+                  <button
+                    type="button"
+                    className="card-drill-btn"
+                    onClick={() => onOpenExerciseAnalytics(ex.exercise_id)}
+                  >
                     <div className="row-wrap" style={{ gap: 6 }}>
                       <strong style={{ fontSize: '0.98rem' }}>{ex.name}</strong>
                       {ex.machine_id && <span className="badge badge--machine">#{ex.machine_id}</span>}
                       {ex.weight_mode !== 'total' && (
                         <span className="badge badge--neutral">
                           {WEIGHT_MODE_LABELS[ex.weight_mode].badge}
+                        </span>
+                      )}
+                      {loggedSessions > 0 && (
+                        <span className="badge badge--upnext badge--mono">
+                          {loggedSessions} {loggedSessions === 1 ? 'log' : 'logs'}
                         </span>
                       )}
                       {ex.archived && <span className="badge badge--skipped">Archived</span>}
@@ -145,9 +173,18 @@ export const ExercisesView: React.FC = () => {
                         {ex.cue && <span className="badge badge--neutral">Cue: {ex.cue}</span>}
                       </div>
                     )}
-                  </div>
+                  </button>
 
                   <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn--icon"
+                      aria-label={`View progress for ${ex.name}`}
+                      title={`View progress for ${ex.name}`}
+                      onClick={() => onOpenExerciseAnalytics(ex.exercise_id)}
+                    >
+                      <TrendingUp size={15} color="var(--accent-amber)" />
+                    </button>
                     <button
                       type="button"
                       className="btn--icon"
